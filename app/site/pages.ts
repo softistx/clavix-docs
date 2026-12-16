@@ -15,8 +15,9 @@ export type PageDef = {
   readonly ready: boolean;
   /**
    * Languages whose page is only a « translation to come » stub. Such a page is kept
-   * out of that language's sitemap, sidebar and hreflang set and is `noindex`;
-   * the translation pass removes the entry.
+   * out of that language's sitemap and hreflang set and is `noindex`; the sidebar
+   * still lists it, as « Soon » (see the layout). The translation pass removes
+   * the entry.
    */
   readonly untranslated?: readonly Language[];
 };
