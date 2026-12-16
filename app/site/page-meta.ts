@@ -2,7 +2,7 @@ import type { MetaDescriptor } from "react-router";
 import { pageModule } from "./content";
 import { metaLanguage } from "./language";
 import type { PageDef } from "./pages";
-import { DEFAULT_SITE_URL, seoMeta } from "./seo";
+import { seoMeta } from "./seo";
 import { documentTitle, SITE_NAME, UI } from "./titles";
 
 type Matches = Parameters<typeof metaLanguage>[0];
@@ -26,15 +26,19 @@ export function pageMeta(page: PageDef | undefined) {
     ).find((match) => match?.id === "root")?.loaderData as
       | { siteUrl?: string }
       | undefined;
-    meta.push(
-      ...seoMeta({
-        origin: root?.siteUrl ?? DEFAULT_SITE_URL,
-        page,
-        language,
-        title,
-        description,
-      }),
-    );
+    // No origin (the root's loader failed): no canonical or alternates, never a
+    // guessed address. The server refuses to boot in production without one.
+    if (root?.siteUrl) {
+      meta.push(
+        ...seoMeta({
+          origin: root.siteUrl,
+          page,
+          language,
+          title,
+          description,
+        }),
+      );
+    }
     return meta;
   };
 }

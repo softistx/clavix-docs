@@ -34,3 +34,11 @@ test("production refuses to start without SITE_URL", () => {
     "https://a.test",
   );
 });
+
+test("production refuses an unparsable or non-http(s) SITE_URL", () => {
+  for (const SITE_URL of ["nope", "ftp://x.test", "docs.example.com"]) {
+    expect(() => siteUrl({ NODE_ENV: "production", SITE_URL })).toThrow(
+      "http(s)",
+    );
+  }
+});

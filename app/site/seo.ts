@@ -20,28 +20,31 @@ const OG_LOCALE: Record<Language, string> = { fr: "fr_FR", en: "en_US" };
 
 /**
  * The site's origin from `SITE_URL`: no trailing slash, no path. An empty or
- * invalid value is the default, so a page never carries a broken canonical.
+ * invalid value is the default outside production, so a page never carries a broken canonical;
+ * in production both throw.
  */
 export function siteUrl(
   env: Record<string, string | undefined> = process.env,
 ): string {
+  const production = env.NODE_ENV === "production";
   const raw = env.SITE_URL?.trim();
+  // A production server must say its own address: no silent canonical, and
+  // no value that is not an http(s) URL.
   if (!raw) {
-    // A production server must say its own address: no silent canonical.
-    if (env.NODE_ENV === "production") {
-      throw new Error("SITE_URL is required in production");
-    }
+    if (production) throw new Error("SITE_URL is required in production");
     return DEFAULT_SITE_URL;
   }
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      return DEFAULT_SITE_URL;
-    }
-    return url.origin;
+    if (url.protocol === "https:" || url.protocol === "http:")
+      return url.origin;
   } catch {
-    return DEFAULT_SITE_URL;
+    // Not a URL: handled below.
   }
+  if (production) {
+    throw new Error("SITE_URL must be an http(s) URL in production");
+  }
+  return DEFAULT_SITE_URL;
 }
 
 /** The absolute URL of a page in a language. */
