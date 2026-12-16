@@ -1,0 +1,31 @@
+export const description =
+  "Get a first sign-in working in a few minutes: discover the endpoints, then start the authorization flow.";
+export const updated = "2026-12-16";
+
+This page is a placeholder: the full quickstart lands with the guides. It shows the shape every article of the site takes.
+
+## Discover the endpoints
+
+Every endpoint is listed by the discovery document of your tenant. Read it once at start-up.
+
+<CodeGroup>
+
+```bash curl
+curl https://auth.example.com/.well-known/openid-configuration
+```
+
+```ts fetch
+const response = await fetch(
+  "https://auth.example.com/.well-known/openid-configuration",
+);
+const metadata = await response.json();
+```
+
+</CodeGroup>
+
+## Start the sign-in
+
+Send the user to the authorization endpoint with a pushed request, then exchange the returned code for tokens.
+
+> [!NOTE]
+> The values above are examples: use the issuer of your own tenant.

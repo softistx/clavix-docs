@@ -1,0 +1,118 @@
+import type { Language } from "./languages";
+
+export const SITE_NAME = "Clavix Docs";
+
+/** Nav and page titles, one record per language: a missing one fails `bun check`. */
+export const TITLES: Record<Language, Record<string, string>> = {
+  en: {
+    overview: "Overview",
+    quickstart: "Quickstart",
+    concepts: "Concepts",
+    "server-sign-in": "Sign in from your server",
+    "protect-api": "Protect your API",
+    machine: "Machine-to-machine",
+    devices: "Devices without a browser",
+    exchange: "Token exchange",
+    mcp: "MCP servers",
+    "sign-out": "Sign out",
+    discovery: "Discovery",
+    par: "PAR",
+    authorize: "Authorize",
+    token: "Token",
+    userinfo: "UserInfo",
+    jwks: "JWKS",
+    revoke: "Revoke",
+    "end-session": "End session",
+    "device-authorization": "Device authorization",
+    troubleshooting: "Troubleshooting",
+    changelog: "Changelog",
+  },
+  fr: {
+    overview: "Aperçu",
+    quickstart: "Démarrage rapide",
+    concepts: "Concepts",
+    "server-sign-in": "Connecter depuis votre serveur",
+    "protect-api": "Protéger votre API",
+    machine: "Machine à machine",
+    devices: "Appareils sans navigateur",
+    exchange: "Échange de jetons",
+    mcp: "Serveurs MCP",
+    "sign-out": "Déconnexion",
+    discovery: "Découverte",
+    par: "PAR",
+    authorize: "Autorisation",
+    token: "Jeton",
+    userinfo: "UserInfo",
+    jwks: "JWKS",
+    revoke: "Révocation",
+    "end-session": "Fin de session",
+    "device-authorization": "Autorisation d'appareil",
+    troubleshooting: "Dépannage",
+    changelog: "Journal des versions",
+  },
+};
+
+export const GROUP_TITLES: Record<Language, Record<string, string>> = {
+  en: {
+    start: "Get started",
+    guides: "Guides",
+    reference: "Reference",
+    more: "More",
+  },
+  fr: {
+    start: "Pour commencer",
+    guides: "Guides",
+    reference: "Référence",
+    more: "Plus",
+  },
+};
+
+export const UI: Record<
+  Language,
+  {
+    readonly soon: string;
+    readonly docs: string;
+    readonly languageMenu: string;
+    readonly notFound: string;
+    readonly notFoundText: string;
+    readonly home: string;
+    readonly error: string;
+    readonly homeLabel: string;
+  }
+> = {
+  en: {
+    soon: "Soon",
+    docs: "Docs",
+    languageMenu: "Language",
+    notFound: "Page not found",
+    notFoundText: "This page does not exist, or is not written yet.",
+    home: "Back to the docs",
+    error: "Something went wrong",
+    homeLabel: "Clavix Docs, home",
+  },
+  fr: {
+    soon: "Bientôt",
+    docs: "Docs",
+    languageMenu: "Langue",
+    notFound: "Page introuvable",
+    notFoundText: "Cette page n'existe pas, ou n'est pas encore écrite.",
+    home: "Retour à la documentation",
+    error: "Une erreur est survenue",
+    homeLabel: "Clavix Docs, accueil",
+  },
+};
+
+export const LANGUAGE_LABEL: Record<Language, string> = {
+  en: "English",
+  fr: "Français",
+};
+
+export function pageTitle(id: string, language: Language): string {
+  return TITLES[language][id] ?? id;
+}
+
+export function documentTitle(id: string, language: Language): string {
+  return id === "overview"
+    ? SITE_NAME
+    : `${pageTitle(id, language)} | ${SITE_NAME}`;
+}
