@@ -30,9 +30,11 @@ repository's own.
   packages, and depending on them from a public repository is deliberate: the
   built site bundles them, and nothing of them is republished. The
   `@softistx/alxia*` packages are public.
-- CI installs with a read-only registry token named `NPM_READ_TOKEN` (an
-  Actions secret, mapped to `NPM_SOFTISTX_READ_TOKEN`). It never uses the
-  publish token (`NPM_TOKEN`), which a pull request job must not see.
+- CI installs with the org's read-only registry token `NPM_REGISTRY_TOKEN`
+  (an Actions secret, mapped to `NPM_SOFTISTX_READ_TOKEN`), against the org
+  registry that proxies `@softistx` from npmjs: a CI step points bunfig's
+  `@softistx` scope there, while local and Docker installs keep npmjs. It
+  never uses a publish token, which a pull request job must not see.
 
 ## Where things go
 

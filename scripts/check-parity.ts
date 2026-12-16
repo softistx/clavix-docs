@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LANGUAGES } from "../app/site/languages";
-import { PAGES } from "../app/site/pages";
+import { PAGES, type PageDef } from "../app/site/pages";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -20,10 +20,15 @@ export function headingLevels(source: string): string[] {
 }
 
 /** Problems of the content: a page missing in a language, or a different outline. */
-export function parityProblems(root = ROOT): string[] {
+export const STUB_MARKER = "Traduction à venir";
+
+export function parityProblems(
+  root = ROOT,
+  pages: readonly PageDef[] = PAGES,
+): string[] {
   const problems: string[] = [];
   const dir = (l: string) => join(root, "content", l);
-  for (const page of PAGES) {
+  for (const page of pages) {
     const present = LANGUAGES.filter((l) =>
       existsSync(join(dir(l), `${page.id}.mdx`)),
     );
@@ -34,6 +39,22 @@ export function parityProblems(root = ROOT): string[] {
     }
     if (!page.ready && present.length) {
       problems.push(`${page.id}: has content but is not ready in the registry`);
+    }
+    for (const l of present) {
+      const marked = readFileSync(
+        join(dir(l), `${page.id}.mdx`),
+        "utf8",
+      ).includes(STUB_MARKER);
+      const flagged = page.untranslated?.includes(l) ?? false;
+      if (flagged && !marked) {
+        problems.push(
+          `${page.id} (${l}): flagged untranslated in the registry, but its content has no « ${STUB_MARKER} » marker`,
+        );
+      } else if (marked && !flagged) {
+        problems.push(
+          `${page.id} (${l}): content has the « ${STUB_MARKER} » marker, but the registry does not flag it untranslated`,
+        );
+      }
     }
     if (present.length === LANGUAGES.length) {
       const [first, ...rest] = present.map((l) =>
@@ -49,7 +70,7 @@ export function parityProblems(root = ROOT): string[] {
   for (const l of LANGUAGES) {
     for (const file of readdirSync(dir(l))) {
       const id = file.replace(/\.mdx$/, "");
-      if (!PAGES.some((p) => p.id === id)) {
+      if (!pages.some((p) => p.id === id)) {
         problems.push(`content/${l}/${file}: no such page in the registry`);
       }
     }

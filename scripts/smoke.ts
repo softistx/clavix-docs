@@ -52,9 +52,15 @@ try {
     const res = await fetch(`${BASE}${path}`);
     const html = await res.text();
     check(res.status === 200, `${path} must answer 200 (got ${res.status})`);
+    // A fr stub is noindex only, with no canonical.
+    const stub = path === "/fr/quickstart";
     check(
-      html.includes('rel="canonical"') && html.includes("docs.example.com"),
-      `${path} must carry its canonical on SITE_URL`,
+      stub
+        ? html.includes("noindex") && !html.includes('rel="canonical"')
+        : html.includes('rel="canonical"') && html.includes("docs.example.com"),
+      stub
+        ? `${path} must be noindex with no canonical`
+        : `${path} must carry its canonical on SITE_URL`,
     );
     check(html.includes("Font Awesome"), `${path} must carry the icon credit`);
   }

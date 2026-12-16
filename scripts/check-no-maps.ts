@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const BUILD = join(import.meta.dir, "..", "build");
@@ -11,9 +11,14 @@ function* files(dir: string): Generator<string> {
   }
 }
 
-/** The source maps a build holds: none ships. */
+/** The source maps a build holds, and the JS/CSS that still points at one: none ships. */
 export function sourceMaps(dir = BUILD): string[] {
-  return [...files(dir)].filter((f) => /\.map(\.br|\.gz)?$/.test(f));
+  return [...files(dir)].filter(
+    (f) =>
+      /\.map(\.br|\.gz)?$/.test(f) ||
+      (/\.(m?js|cjs|css)$/.test(f) &&
+        readFileSync(f, "utf8").includes("sourceMappingURL")),
+  );
 }
 
 if (import.meta.main) {

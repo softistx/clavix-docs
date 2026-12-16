@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { pageById } from "./pages";
-import { DEFAULT_SITE_URL, robotsTxt, sitemapXml, siteUrl } from "./seo";
+import {
+  DEFAULT_SITE_URL,
+  robotsTxt,
+  seoMeta,
+  sitemapXml,
+  siteUrl,
+} from "./seo";
 
 test("SITE_URL is read, normalised to its origin", () => {
   expect(siteUrl({ SITE_URL: "https://docs.example.com/x/" })).toBe(
@@ -41,4 +47,35 @@ test("production refuses an unparsable or non-http(s) SITE_URL", () => {
       "http(s)",
     );
   }
+});
+
+const canonicals = (meta: ReturnType<typeof seoMeta>) =>
+  meta.filter((m) => "rel" in m && m.rel === "canonical");
+
+test("a fr stub is noindex with no canonical", () => {
+  const page = pageById("quickstart");
+  if (!page) throw new Error("quickstart is registered");
+  const meta = seoMeta({
+    origin: "https://d.test",
+    page,
+    language: "fr",
+    title: "t",
+    description: undefined,
+  });
+  expect(meta).toContainEqual({ name: "robots", content: "noindex" });
+  expect(canonicals(meta)).toEqual([]);
+});
+
+test("a translated page has a canonical and is indexable", () => {
+  const page = pageById("quickstart");
+  if (!page) throw new Error("quickstart is registered");
+  const meta = seoMeta({
+    origin: "https://d.test",
+    page,
+    language: "en",
+    title: "t",
+    description: undefined,
+  });
+  expect(canonicals(meta)).toHaveLength(1);
+  expect(meta).not.toContainEqual({ name: "robots", content: "noindex" });
 });
