@@ -1,0 +1,121 @@
+export const description =
+  "Trade a user's access token for a token on another API, acting for that user: RFC 8693 token exchange, with the rules a client needs.";
+export const updated = "2026-12-16";
+
+A service or an agent holds a user's access token and needs a token for another API, acting for that user. It exchanges the one for the other at `/token`. The grant is served on every tenant host, for confidential clients only.
+
+## Register the client and give it rules
+
+Register a confidential client with the `TOKEN_EXCHANGE` grant, then give it rules:
+
+```graphql
+mutation ($tenantId: ID!) {
+  createClient(
+    tenantId: $tenantId
+    input: {
+      name: "Agent"
+      type: CONFIDENTIAL
+      grantTypes: [TOKEN_EXCHANGE]
+    }
+  ) {
+    clientSecret
+  }
+}
+
+mutation ($tenantId: ID!) {
+  setClientTokenExchange(
+    tenantId: $tenantId
+    id: "agent"
+    input: {
+      targetResources: ["https://api.example.com"]
+      subjectClients: ["web-app"]
+    }
+  ) {
+    tokenExchange {
+      targetResources
+      subjectClients
+      anySubjectClient
+      subjectAgents
+      mode
+    }
+  }
+}
+```
+
+- `targetResources`: at most 20, each a resource of the tenant.
+- `subjectClients`: at most 50 client ids, or `anySubjectClient: true` (never both). `subjectAgents: true` covers the tokens of every agent of the tenant (see below).
+- The call replaces the previous rules.
+- A public client is refused. The client need not list the grant to receive rules, but it cannot exchange without it.
+- Deleting the client deletes its rules.
+
+## Agents' tokens
+
+An MCP server that is a confidential client can trade the token of a user's agent (an MCP client that registered itself, see [MCP clients and agents](/en/guides/mcp)) for a token on a downstream API. Set `subjectAgents: true` on the server's rules:
+
+```graphql
+mutation {
+  setClientTokenExchange(
+    tenantId: "..."
+    id: "mcp-server"
+    input: { targetResources: ["https://api.example.com"], subjectAgents: true }
+  ) {
+    tokenExchange {
+      subjectAgents
+    }
+  }
+}
+```
+
+- The switch covers any client of the tenant recorded as an agent, and only those: a regular client's token stays `access_denied` unless it is in `subjectClients` (or `anySubjectClient` is on). Agents registered after the call are covered too.
+- Delegation only: the user stays the subject and `act` names the MCP server. Scopes only narrow, and the authorization details of the agent's token on the same resource are inherited.
+- `subjectAgents` defaults to `false`. With it on, `subjectClients` may stay empty.
+
+## Exchange
+
+<CodeGroup>
+
+```bash curl
+curl -s https://acme.clavixid.com/token -u agent:SECRET \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=USER_ACCESS_TOKEN \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d resource=https://api.example.com -d scope=read
+```
+
+```ts fetch
+const response = await fetch("https://acme.clavixid.com/token", {
+  method: "POST",
+  headers: {
+    authorization: `Basic ${btoa(`agent:${process.env.SECRET}`)}`,
+    "content-type": "application/x-www-form-urlencoded",
+  },
+  body: new URLSearchParams({
+    grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+    subject_token: userAccessToken,
+    subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    resource: "https://api.example.com",
+    scope: "read",
+  }),
+});
+const { access_token } = await response.json();
+```
+
+</CodeGroup>
+
+The answer is an access token for `resource`. Scopes only narrow the subject's. It carries `act` (`{ "sub": "agent", "client_id": "agent" }`), shows it in introspection, has no refresh token, and dies with the subject's grant. The mode is always delegation.
+
+| Answer                | Meaning                                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `unauthorized_client` | the client does not list the grant, or is public                                                                              |
+| `access_denied`       | no rules, `resource` not in `targetResources`, or the subject's client neither listed nor an agent covered by `subjectAgents` |
+| `invalid_grant`       | the subject token is unknown, expired, revoked or another tenant's                                                            |
+
+## DPoP
+
+The proof of the exchange request binds the new token to its key: the answer has `token_type: DPoP`. A DPoP-bound subject token needs a proof of its own key, else `invalid_grant`, so a service cannot exchange a token bound to another party's key. An exchanging client with `dpopBoundAccessTokens`, or a tenant that requires DPoP, must send a proof with the request.
+
+## Defaults
+
+- No rules means `access_denied`: a client with the grant but no `setClientTokenExchange` exchanges nothing.
+- `subjectClients` defaults to `[]`, `anySubjectClient` and `subjectAgents` to `false`. The rules need the clients listed, `subjectAgents: true` or `anySubjectClient: true`.
+- An exchanged token cannot be exchanged again (`invalid_grant`): the service exchanges the user's original token each time.

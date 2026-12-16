@@ -1,0 +1,106 @@
+export const description =
+  "Add Clavix to an application: register a client and an API resource, sign users in from your server with PAR, DPoP and PKCE, and verify the tokens on your API.";
+export const updated = "2026-12-16";
+
+This guide wires an application to Clavix as its identity provider, with the strongest defaults: pushed authorization requests (PAR, RFC 9126), DPoP-bound tokens (RFC 9449) and the authorization code flow with PKCE. An application that runs its own embedded janus today follows [Migrate from embedded janus](/en/guides/migrate-from-janus) instead, which also moves its users.
+
+The pieces are a tenant, a confidential client, an API resource, a back end for frontend (BFF) that signs the user in and holds the tokens, and your API that verifies them.
+
+## Register the client and the resource
+
+In the console, on your tenant, create a confidential client that requires PAR and DPoP, then register your API as a resource. The same operations exist in the console GraphQL API.
+
+```graphql
+mutation ($tenantId: ID!) {
+  createClient(
+    tenantId: $tenantId
+    input: {
+      name: "Your app"
+      type: CONFIDENTIAL
+      redirectUris: ["https://app.example.com/auth/callback"]
+      requirePushedAuthorizationRequests: true
+      dpopBoundAccessTokens: true
+    }
+  ) {
+    client {
+      id
+    }
+    clientSecret
+  }
+  createResource(
+    tenantId: $tenantId
+    input: { uri: "https://api.example.com" }
+  ) {
+    id
+  }
+}
+```
+
+Then add the scopes your API defines (`createScope(tenantId, input: { name: "invoices:read", resourceId })`). A client signing users in may ask for any scope of the resource; `allowedScopes` is the ceiling of a machine client only (see [Machine-to-machine](/en/guides/machine-to-machine)).
+
+- The client secret is shown once: keep it in your secret store.
+- Redirect URIs are matched exactly. List the callback of every environment.
+- The resource's `uri` is the `aud` of the tokens meant for your API, and its scopes are what the client may ask for.
+- A tenant can also require PAR and DPoP for every client through its OAuth policy (`updateOAuthPolicy`).
+
+## Sign the user in from your server
+
+The browser never holds a token: a server component of your application starts the flow, receives the code, exchanges it and keeps the tokens. With `@softistx/alxia-react-router`:
+
+```bash
+bun add @softistx/alxia-react-router
+```
+
+```ts
+import { oidcClient } from "@softistx/alxia-react-router/oidc";
+
+export const oidc = oidcClient({
+  issuer: "https://acme.clavixid.com",
+  clientId: process.env.CLIENT_ID!,
+  clientSecret: process.env.CLIENT_SECRET!,
+  redirectUri: "https://app.example.com/auth/callback",
+  scopes: ["openid", "profile", "email", "offline_access", "invoices:read"],
+  // RFC 8707: the API's resource, on the authorization request, the code
+  // exchange and the refresh. Without it the issuer picks its userinfo resource.
+  authorizationParams: { resource: "https://api.example.com" },
+  tokenParams: { resource: "https://api.example.com" },
+  par: "always", // push the authorization request to /par
+  dpop: {}, // a key per sign-in; proofs on the token requests
+  secret: process.env.SESSION_SECRET!,
+  secure: process.env.NODE_ENV === "production",
+  name: "app-session",
+  signInPath: "/auth/sign-in",
+  revokeOnLogout: true, // RFC 7009 at sign-out
+});
+```
+
+- Identity scopes (`openid`, `profile`, `email`, `offline_access`) are accepted beside a resource: ask for them with your API's scopes and the `resource` in one request. Only your API's own scopes need to exist on the resource; any other scope is `invalid_scope`.
+- A refresh token follows the client's grant types.
+- With `dpop`, the key is made at sign-in and travels sealed in the session cookie with the tokens. A token that comes back `Bearer` stays bearer.
+- The issuer answers the first request of a session with `use_dpop_nonce` (400 at `/token`, 401 with `WWW-Authenticate: DPoP` at a resource) and a `DPoP-Nonce` header. The client signs a new proof (new `jti`) with the nonce and retries once. `oidcClient` does it for the issuer's calls; your own API calls need the same retry.
+- Your API calls send `Authorization: DPoP <access token>` and a `DPoP` header with a fresh proof each time (`htm`, `htu`, `iat`, `jti`, and `ath`, the base64url SHA-256 of the token).
+- Refresh with the refresh token and a proof from the same key; a proof from another key is `invalid_dpop_proof`.
+- Sign-out clears the cookie and revokes the tokens at the issuer; a revocation failure must not block the sign-out. See [Sign out](/en/guides/sign-out).
+
+A BFF that is not React Router does the same steps by hand: push the request to `/par` with the client's authentication, sign the token request, refresh and revoke with a proof of the sign-in's key, retry once on `use_dpop_nonce` with a new `jti`, send `resource` on the authorization request, the code exchange and the refresh, and seal the tokens and the private key in the session cookie.
+
+## Verify the tokens on your API
+
+Two routes verify the JWT (signature through the tenant's JWKS, `iss`, `aud`, expiry): [Protect your API](/en/guides/protect-your-api) with `jose`, or `@softistx/alxia-clavix` on an alxia API, which also checks the DPoP proof of a bound token with a replay store shared by your instances.
+
+For a DPoP-bound client the API owes one more check per call (RFC 9449 section 7):
+
+1. The scheme is `DPoP` and the request has exactly one `DPoP` header.
+2. The proof is a JWT with `typ: dpop+jwt`, an asymmetric `alg` (`ES256` or `EdDSA`) and the public key in its `jwk` header, signed by that key.
+3. `htm` is the request's method, `htu` its public URL without the query, `iat` is recent and `jti` was not seen in that window.
+4. `ath` is the base64url SHA-256 of the access token.
+5. The access token's `cnf.jkt` equals the thumbprint of the proof's `jwk`.
+
+A failure is a 401 with `WWW-Authenticate: DPoP error="invalid_token"` (or `invalid_dpop_proof`); a missing or stale nonce is `use_dpop_nonce` with a `DPoP-Nonce` header.
+
+## What stays in your application
+
+Clavix signs the user in and issues the tokens. Your application keeps its own data: the roles and permissions of its own domain (or maps the resource's scopes and roles), and the key of its records, which is the token's `sub`.
+
+> [!NOTE]
+> Hosts such as `acme.clavixid.com` and `app.example.com` are examples. Use the issuer of your own tenant.

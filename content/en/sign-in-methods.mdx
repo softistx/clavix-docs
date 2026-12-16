@@ -1,0 +1,209 @@
+export const description =
+  "Choose how your tenant's users sign in: methods, social providers, enterprise connections and two-factor policy, set from the console API.";
+export const updated = "2026-12-16";
+
+Each tenant chooses how its users sign in: which methods its hosted sign-in page offers, and which social providers, each with the tenant's own app (client id and secret). A tenant admin sets the policy on the console API; the hosted pages read what to offer on the tenant's host.
+
+## Defaults
+
+| Method       | New tenant | Notes                                                |
+| ------------ | ---------- | ---------------------------------------------------- |
+| `PASSKEY`    | on         |                                                      |
+| `EMAIL_CODE` | on         |                                                      |
+| `MAGIC_LINK` | off        | see [Magic-link sign-in](/en/guides/magic-link)      |
+| `PASSWORD`   | off        | see [Password sign-in](/en/guides/password)          |
+
+No social provider is configured by default.
+
+## Read the policy
+
+`signInPolicy` needs the `view` permission on the tenant (owner, admin or viewer). The mutations need `edit` (owner or admin). Anyone else gets `FORBIDDEN`.
+
+```graphql
+query ($tenantId: ID!) {
+  signInPolicy(tenantId: $tenantId) {
+    version
+    methods {
+      type
+      enabled
+      available
+    }
+    social {
+      provider
+      clientId
+      hasSecret
+      enabled
+      callbackUrl
+    }
+  }
+}
+```
+
+## Turn methods on or off
+
+A type left out keeps its value; the call returns the whole policy.
+
+```graphql
+mutation ($tenantId: ID!) {
+  updateSignInMethods(
+    tenantId: $tenantId
+    methods: [
+      { type: MAGIC_LINK, enabled: true }
+      { type: PASSKEY, enabled: false }
+    ]
+  ) {
+    version
+    methods {
+      type
+      enabled
+      available
+    }
+  }
+}
+```
+
+Every mutation is idempotent: the same call again changes nothing, and `version` stays the same. When `version` rises, the tenant's sign-in follows within a minute.
+
+## Bring a social app
+
+1. Read the provider's `callbackUrl` after a first `setSocialProvider` (or build it: `https://<tenant host>/sign-in/social/<google|github|microsoft>/callback`) and register it as the redirect URI of the app in the provider's console.
+2. Send the app's client id and secret:
+
+```graphql
+mutation ($tenantId: ID!, $secret: String!) {
+  setSocialProvider(
+    tenantId: $tenantId
+    input: {
+      provider: GITHUB
+      clientId: "Iv1.0123456789abcdef"
+      clientSecret: $secret
+    }
+  ) {
+    social {
+      provider
+      clientId
+      hasSecret
+      enabled
+      callbackUrl
+    }
+  }
+}
+```
+
+- The first call for a provider needs `clientId` and `clientSecret`; `enabled` defaults to `true`.
+- Later calls change only what they send: `{ provider: GITHUB, enabled: false }` turns it off and keeps the app; `{ provider: GITHUB, clientSecret: $new }` rotates the secret.
+- `removeSocialProvider(tenantId, provider)` deletes the app and its secret.
+- **Microsoft**: an account's e-mail counts as verified only when the ID token carries the `xms_edov` claim. Add it as an optional claim of the app registration (Token configuration); without it every sign-up is refused `EMAIL_UNVERIFIED`.
+- The secret is never returned: only `hasSecret` is.
+- A new user is created from a provider account only when the tenant's sign-up is open; otherwise the account's verified e-mail must already belong to a user of the tenant.
+
+An enterprise OIDC connection has its own redirect URI, built from its id: `https://<tenant host>/sign-in/social/<connection id>/callback`, which the console returns as `Connection.redirectUri`. Register that URL, and only that one, with the customer's identity provider.
+
+## Two-factor sign-in
+
+`signInPolicy.mfa` holds `mode` (`REQUIRED`, the default of a new tenant, or `PASSKEY_SUFFICIENT`) and `totp` (on by default). `updateMfaPolicy` changes what it sends:
+
+```graphql
+mutation ($tenantId: ID!) {
+  updateMfaPolicy(tenantId: $tenantId, input: { totp: true }) {
+    mfa {
+      mode
+      totp
+    }
+  }
+}
+```
+
+With `totp` on, a signed-in user of the tenant starts a factor on the hosted `/graphql`: `enrollSecondFactor` answers the secret and an `otpauth://` URI, and `activateSecondFactor(code)` checks the first code and answers ten recovery codes, once. The session must have proved who it is in the last ten minutes (`STEP_UP_REQUIRED` otherwise). With `totp` off, enrolment is refused (`SECOND_FACTOR_DISABLED`, 403); a user who already holds a factor keeps it.
+
+From then on `verifySignInCode`, `confirmMagicLink` and `socialSignInComplete` answer a union: the session as before, or a `SecondFactorChallenge` (no cookie yet).
+
+```graphql
+mutation ($challenge: String!, $code: String!) {
+  verifySignInCode(challenge: $challenge, code: $code) {
+    __typename
+    ... on SignedIn {
+      user {
+        id
+      }
+      expiresAt
+    }
+    ... on SecondFactorChallenge {
+      challenge
+      methods
+    }
+  }
+}
+mutation ($challenge: String!, $code: String!) {
+  confirmSecondFactor(challenge: $challenge, code: $code) {
+    user {
+      id
+    }
+    newDevice
+  }
+}
+```
+
+`recoverSecondFactor(challenge, recoveryCode)` answers the challenge with a recovery code instead. A passkey sign-in is multi-factor and still answers `SignedIn`. When `methods` holds `passkey`, the page asks for the options with `requestSecondFactorPasskeyOptions(challenge)` (JSON text for `navigator.credentials.get`) and answers with `confirmSecondFactorWithPasskey(challenge, assertion)`, the browser's `credential.toJSON()` as a JSON string:
+
+```graphql
+mutation ($challenge: String!) {
+  requestSecondFactorPasskeyOptions(challenge: $challenge) {
+    options
+  }
+}
+mutation ($challenge: String!, $assertion: String!) {
+  confirmSecondFactorWithPasskey(challenge: $challenge, assertion: $assertion) {
+    user {
+      id
+    }
+    newDevice
+    recoveryCodesLeft
+  }
+}
+```
+
+A challenge allows five attempts, shared by the code and the passkey: a wrong code or assertion is `CODE_INVALID` with `attemptsLeft`. An unknown, spent or lapsed challenge is `TOKEN_UNKNOWN`, `TOKEN_SPENT` or `TOKEN_EXPIRED`. An admin removes a user's factor with `resetUserSecondFactor(tenantId, userId)`; `TenantUser.secondFactor` shows `enabled` and `recoveryCodesLeft`.
+
+## Errors
+
+| Code                          | HTTP | When                                                                                       |
+| ----------------------------- | ---- | ------------------------------------------------------------------------------------------ |
+| `FORBIDDEN`                   |      | the caller lacks the permission on that tenant                                             |
+| `CONFLICT`                    | 409  | other changes to the tenant kept winning; nothing stored, read and retry                   |
+| `NO_SIGN_IN_METHOD`           | 409  | the change would leave no enabled method and no enabled provider                           |
+| `PLATFORM_FIRST_PARTY_METHOD` | 409  | the change would leave the platform tenant with neither `PASSKEY` nor `EMAIL_CODE`         |
+| `SOCIAL_SECRET_REQUIRED`      | 400  | a provider set for the first time without `clientSecret`                                   |
+| `BAD_USER_INPUT`              | 400  | a type given twice; a new provider without `clientId`; an empty or over 512-character value |
+| `SECOND_FACTOR_DISABLED`      | 403  | `enrollSecondFactor` or `activateSecondFactor` while the tenant's `mfa.totp` is off        |
+| `STEP_UP_REQUIRED`            | 403  | `enrollSecondFactor`: the session proved who it is more than ten minutes ago               |
+| `TENANT_SUSPENDED`            | 403  | `confirmSecondFactor` or `recoverSecondFactor` on a suspended tenant; no session opened    |
+
+## What the hosted pages read
+
+The hosted sign-in page asks the tenant's host what to offer:
+
+```graphql
+{
+  hostedSignInMethods {
+    methods
+    social {
+      id
+      label
+    }
+    signUp
+    passwordMinLength
+  }
+}
+```
+
+```json
+{
+  "methods": ["PASSKEY", "EMAIL_CODE"],
+  "social": [{ "id": "github", "label": "GitHub" }],
+  "signUp": false,
+  "passwordMinLength": null
+}
+```
+
+`passwordMinLength` is the enforced password minimum, `null` while `PASSWORD` is off.

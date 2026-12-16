@@ -1,0 +1,221 @@
+export const description =
+  "Move an application from an embedded janus sign-in to Clavix: the target architecture, wiring the API as a resource server and the UI as the OIDC client.";
+export const updated = "2026-12-16";
+
+This guide is for the developer of an application that owns its users and sessions with an embedded `@softistx/janus` and moves to Clavix as its identity provider. It covers the code. Creating the tenant, exporting and importing the users, and the cut-over are done with your Clavix administrator; this page names what you need from them.
+
+## The target architecture
+
+```text
+browser ── session cookie ──> BFF (React Router)        OIDC client: clavixRoutes
+                               │  Authorization: DPoP <access token> + proof
+                               ▼
+                             API (alxia)                 resource server: clavixResource
+                               ▲
+                       Clavix tenant (issuer, JWKS, hosted sign-in)
+```
+
+- The BFF is the OIDC client (`@softistx/alxia-react-router/clavix`): pushed authorization requests, PKCE, DPoP, a sealed `__Host-` cookie, refresh and sign-out. The browser never holds a token.
+- The API is a resource server (`@softistx/alxia-clavix`): it verifies the token and the DPoP proof, then maps `sub` to the application's own viewer.
+- Users are imported with their janus id, so `sub` is the old id and no record is re-keyed, and with their password hash, so passwords keep working. Clavix and janus never run side by side: the cut-over is one deploy, and a rollback is the previous image.
+
+## Decisions to take
+
+| Decision                | Default                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Sign-up on the tenant   | Off. Accounts come from the import, then from invitations.                                                 |
+| Sign-in methods         | Password, e-mail code and passkey. Password must be on for hashes to import; passkeys cannot move.         |
+| Passwords               | Imported as scrypt, argon2 or bcrypt hashes, rewritten as scrypt at first sign-in. Other hashes reset.     |
+| TOTP and recovery codes | Not imported. Say it in the announcement.                                                                  |
+| Old sessions            | Ended at the cut-over: everyone signs in once.                                                             |
+| Sign-in page            | Provider-only: every "Sign in" goes straight to Clavix.                                                    |
+| Roles and permissions   | Stay in the application, keyed on `sub`.                                                                   |
+
+## What your administrator gives you
+
+A confidential client with PAR and DPoP required, its redirect URIs and the API resource with its scopes (see [Sign in from your server](/en/guides/server-sign-in)), the issuer, and the secrets as files. Your containers read them from their environment settings.
+
+## Wire the API
+
+```bash
+bun add @softistx/alxia-clavix zod
+```
+
+```ts
+// src/config/clavix.ts
+import { clavixResource } from "@softistx/alxia-clavix";
+import { clavixEnv } from "@softistx/alxia-clavix/env";
+import { redisDpopReplayStore } from "@softistx/alxia-redis";
+
+// A bad environment stops the boot, naming every variable (never a value or a path).
+export const settings = clavixEnv({ resource: true });
+
+export const resource = clavixResource({
+  issuer: settings.issuer,
+  audience: settings.audience,
+  origin: settings.origin,
+  scope: settings.scope,
+  replay: redisDpopReplayStore(redis.client, { name: "acme:dpop" }), // shared by every instance
+  viewerOf: async (principal) => {
+    const user = await users.find(principal.subject); // `sub` is the janus id: no mapping
+    return user && !user.disabled ? { id: user.id, roles: user.roles } : null; // null: 401 inactive
+  },
+});
+```
+
+```ts
+alxia()
+  .plugin(health({ checks: { clavix: resource.ready } }))
+  .use(resource.viewer); // routes read `viewer`
+```
+
+Delete the janus session reads on `/graphql` and `/media`; keep the application's roles and permissions. The refusals: 401 for a bad token or proof, 403 `insufficient_scope`, 401 `inactive` when `viewerOf` returns `null`, and 503 when the issuer's keys or the replay store are down (a 503 is never a 401: the BFF would sign everybody out). For an API that is not on alxia, see [Protect your API](/en/guides/protect-your-api).
+
+### Subscriptions and streams
+
+An application with GraphQL subscriptions (SSE or WebSocket) resolves the viewer of a stream with `resource.streamViewer(request)`, not with a verifier of its own:
+
+```ts
+context: async (serverContext) => ({
+  viewer: await resource.streamViewer(serverContext.request),
+}),
+```
+
+It re-checks the access token alone and never the DPoP proof or the replay store: a DPoP-bound token is accepted only on the exact `Request` the HTTP `viewer` guard already proved. Over WebSocket the context factory's `request` is a copy, so pass `serverContext.request`. WebSocket clients that send the token in the connection message instead of the upgrade request's headers are not covered.
+
+### Webhooks and machine users
+
+Clavix tells the application when a user is disabled, enabled or deleted (`user.disabled`, `user.enabled`, `user.deleted`, signed Standard Webhooks), and the application can create users through the machine users API (see [Machine to machine](/en/guides/machine-to-machine)). Both come from `@softistx/alxia-clavix`; write neither by hand.
+
+```ts
+import {
+  clavixWebhookRoute,
+  clavixWebhooks,
+} from "@softistx/alxia-clavix/webhooks";
+import {
+  redisWebhookDedupeStore,
+  redisWebhookStatusOrderStore,
+} from "@softistx/alxia-redis";
+
+export const webhooks = clavixWebhooks({
+  secretFile: settings.webhookSecretFile,
+  dedupe: redisWebhookDedupeStore(redis.client, { name: "clavix-webhooks" }),
+  order: redisWebhookStatusOrderStore(redis.client, { name: "clavix-status" }),
+  // null for a sub that is only a linked identity: the event is skipped
+  resolve: async (sub) => (await users.findOne({ id: sub })) ?? null,
+  on: {
+    "user.disabled": ({ user }) => usersService.disable(user.id), // and end its sessions
+    "user.enabled": ({ user }) => usersService.enable(user.id),
+    "user.deleted": ({ user }) => usersService.erase(user.id),
+  },
+});
+
+app.plugin(clavixWebhookRoute(webhooks)); // POST /webhooks/clavix
+```
+
+With `order`, a user's events run one at a time and a late status event never undoes a newer one; a busy user is answered 503 and Clavix retries. The Redis stores are shared by every instance; `memoryDedupeStore()` is for one instance or tests.
+
+To create accounts from an invitation or an admin's "add user":
+
+```ts
+import { clavixEnv } from "@softistx/alxia-clavix/env";
+import { clavixMachine } from "@softistx/alxia-clavix/machine";
+
+const machine = clavixMachine.fromEnv(clavixEnv({ resource: true }));
+const { sub, created } = await machine.ensureUserByEmail({ email });
+```
+
+`ensureUserByEmail` spends the tenant's import budget and fails with a retryable `SERVICE_UNAVAILABLE` during another import; `emailVerified` defaults to `false`.
+
+## Wire the UI
+
+```bash
+bun add @softistx/alxia-react-router jose @softistx/material
+```
+
+```ts
+// app/clavix.server.ts
+import { clavixRoutes } from "@softistx/alxia-react-router/clavix";
+
+export const clavix = clavixRoutes({
+  secure: !import.meta.env.DEV,
+  api: {
+    publicUrl: process.env.API_PUBLIC_URL!,
+    internalUrl: process.env.API_URL,
+  },
+  appOrigin: process.env.APP_ORIGIN,
+  scopes: ["acme:api"],
+});
+await clavix.ready(); // a bad environment stops the boot, every variable named
+```
+
+Three route files, one line each (`routes.ts` registers `auth/clavix`, `auth/clavix/callback` and `sign-out`):
+
+```ts
+// app/routes/auth.clavix.ts          export const { loader } = clavix.routes.start;
+// app/routes/auth.clavix.callback.ts export const { loader } = clavix.routes.callback;
+// app/routes/sign-out.ts             export const { action, loader } = clavix.routes.signOut;
+```
+
+Read the session and call the API as the user, in the root middleware or a loader:
+
+```ts
+const viewer = await clavix.viewer(request, viewerOf); // viewerOf(send): the app's own query
+// ...and on the response: return clavix.withRefreshedCookies(request, response);
+// an ended session is a redirect to /sign-in?next=…&expired=1 (GET) or a 401 (other methods)
+```
+
+An ended session throws `SessionExpired` from `sendOf`. A GraphQL client turns any error from `fetch` into a 503, so let it through as its `answer` (the redirect for a GET, a 401 otherwise), and rethrow that answer in loaders and actions:
+
+```ts
+import { isExpiredAnswer, SessionExpired } from "@softistx/alxia-react-router/clavix";
+
+// in the app's GraphQL client, around the call
+try {
+  return await execute(send, document, variables);
+} catch (error) {
+  if (error instanceof SessionExpired) throw error.answer; // never a 503
+  throw error;
+}
+
+// in a loader or an action that wraps errors
+try {
+  return await loadOrders(request);
+} catch (error) {
+  if (isExpiredAnswer(error)) throw error; // the route answers with it
+  throw toAppError(error);
+}
+```
+
+Every call to the API goes through `clavix.sendOf(request)` with the public URL (`clavix.apiUrl()`), so the proof's `htu` matches. Media and live relays use `clavix.relay.fetch`.
+
+### The sign-in page: provider-only
+
+When Clavix is the application's only sign-in method, every "Sign in" goes straight to Clavix (`/auth/clavix?next=…`), with no page showing a lone "Continue with Clavix" button. The sign-in route's loader does it: `clavix.landing(request)` throws the redirect.
+
+```tsx
+// app/routes/sign-in.tsx
+export async function loader({ request }: Route.LoaderArgs) {
+  const { headers, ...page } = await clavix.landing(request); // redirects when it has nothing to say
+  return data(page, { headers });
+}
+```
+
+The page stays only when it has something to say:
+
+| Case                                                                                              | URL                          | `notice.kind`                                                      |
+| ------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| after sign-out (also offers "sign out of Clavix too": a redirect would sign the visitor back in) | `?signed-out=1`              | `signed-out`                                                       |
+| after a refused sign-in, with its error and support reference                                    | `?clavix-error=<kind>&ref=…` | `cancelled`, `suspended`, `expired`, `down`, `provider`, `generic` |
+| after an expired session                                                                          | `?expired=1`                 | `session-expired`                                                  |
+| when other methods exist (a password form, a mailed link)                                         |                              | pass `{ otherMethods: true }` to `landing`                         |
+
+Header, menu and call-to-action links point at `/auth/clavix?next=…`. Delete the janus sign-in, sign-up, password and second-factor screens, and add a "managed by Clavix" note on the account page that links to the tenant's host for password and passkey changes. Use `clavixMessages`, `clavixNoticeText` and `clavixToneOf` for the words and tone.
+
+## Check the wiring
+
+Run your typecheck and the specs of the routes you touched, then open `/sign-in` signed out: it lands on the Clavix page. After the cut-over, sign in, call the API, refresh a token and sign out (see [Sign users out](/en/guides/sign-out)).
+
+## What stays with your administrator
+
+Provisioning the tenant, exporting and importing users with their ids and hashes, the cut-over and the rollback are run by your Clavix administrator, who needs your user export and the list of redirect URIs. Records keyed by an id that is not the `sub` (a janus id that is not a UUIDv7) are re-keyed once between the import and the deploy, from the mapping the import writes.

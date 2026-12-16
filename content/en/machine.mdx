@@ -1,0 +1,165 @@
+export const description =
+  "Call an API as a back end with no user: the client credentials grant, and the machine users API for provisioning users from your own service.";
+export const updated = "2026-12-16";
+
+For a back end that calls an API as itself, with no user: a worker, a cron job, a service. This is the client credentials grant (RFC 6749 section 4.4), served on the tenant's `/token`. The token's `sub` is the client id; it carries no refresh token, no ID token and no `roles` claim.
+
+The grant is opt-in at three levels, and all three are needed:
+
+1. **The resource** opts in (`allowClientCredentials`, off by default). A tenant whose resources have not opted in answers `unsupported_grant_type`.
+2. **The client** is confidential (`client_secret_basic`) and lists the grant.
+3. **The client** has `allowedScopes`, the ceiling of what it may ask for, and optionally `defaultScopes`, what it gets when it asks for none.
+
+## Opt a resource in
+
+From the console, on the resource's edit section, or through the API:
+
+```graphql
+mutation {
+  updateResource(
+    tenantId: "..."
+    id: "..."
+    input: { allowClientCredentials: true }
+  ) {
+    id
+    allowClientCredentials
+  }
+}
+```
+
+`name` is optional in `UpdateResourceInput`; an omitted field is kept. Turning the flag off again stops new tokens at once; tokens already issued live until they expire.
+
+## Register a machine client
+
+```graphql
+mutation ($tenantId: ID!) {
+  createClient(
+    tenantId: $tenantId
+    input: {
+      name: "Billing worker"
+      type: CONFIDENTIAL
+      grantTypes: [CLIENT_CREDENTIALS]
+      allowedScopes: ["read", "write"]
+      defaultScopes: ["read"]
+    }
+  ) {
+    clientSecret
+  }
+}
+```
+
+`redirectUris` may be empty. The secret is shown once. Refused at registration: a public client with the grant, a client with the grant and no allowed scope, a default scope outside the allowed ones, and scopes on a client without the grant. `/register` and metadata documents never offer the grant.
+
+## Ask for a token
+
+<CodeGroup>
+
+```bash curl
+curl -s https://acme.clavixid.com/token \
+  -u "billing-worker:$SECRET" \
+  -d grant_type=client_credentials \
+  -d resource=https://api.example.com/v1 \
+  -d scope="read"
+# { "access_token": "...", "token_type": "Bearer", "expires_in": 900, "scope": "read" }
+```
+
+```ts fetch
+const response = await fetch("https://acme.clavixid.com/token", {
+  method: "POST",
+  headers: {
+    authorization: `Basic ${btoa(`billing-worker:${process.env.SECRET}`)}`,
+    "content-type": "application/x-www-form-urlencoded",
+  },
+  body: new URLSearchParams({
+    grant_type: "client_credentials",
+    resource: "https://api.example.com/v1",
+    scope: "read",
+  }),
+});
+const { access_token } = await response.json();
+```
+
+</CodeGroup>
+
+`resource` is required: a request without it falls back to the tenant's default resource (userinfo), which never opts in, so it is `invalid_target`. A scope outside `allowedScopes` is `invalid_scope`; with no `scope` the client gets `defaultScopes`.
+
+| Answer                   | Meaning                                                          |
+| ------------------------ | ---------------------------------------------------------------- |
+| `unsupported_grant_type` | no resource of the tenant has opted in                           |
+| `unauthorized_client`    | the client does not list the grant                               |
+| `invalid_client` (401)   | wrong secret, or a public client                                 |
+| `invalid_target`         | the resource is unknown, not opted in, or missing                |
+| `invalid_scope`          | a scope outside `allowedScopes` (or not defined on the resource) |
+
+## What a token reaches
+
+A client token is a machine token. `userinfo` answers 401 `invalid_token`, and the Clavix console never accepts it. Your API verifies it like any access token (see [Protect your API](/en/guides/protect-your-api)) and tells it from a user's by the `sub` (the client id) and the absence of `roles`.
+
+## Cutting a client off
+
+Revoking a token does not stop the client from asking for another. To cut it off, delete the client, remove the grant (`updateClient`) or rotate its secret.
+
+## The machine users API
+
+A tenant's own client can manage that tenant's users without an operator, through `POST /machine/graphql` on the tenant's host (its issuer's origin). Six mutations (`inviteUser`, `createUser`, `disableUser`, `enableUser`, `deleteUser`, `importUsers`, behind the scope `clavix:users`) and two reads (`machine`, who the token is, and `user`, a lookup behind `clavix:users.read`). Nothing of the console is reachable. It is deny by default: each step below is an explicit setting.
+
+1. Store the machine audience as a resource of the tenant, with the scope `clavix:users`, and opt it in (`allowClientCredentials`). The audience is the issuer's origin plus `/machine/graphql`, for example `https://acme.clavixid.com/machine/graphql`.
+2. Register a confidential client with the `client_credentials` grant and `clavix:users` in its `allowedScopes`. Only such a client can hold the scope: a client holding both a user grant and this one is stopped at the endpoint, so no user flow can ever carry it.
+3. Ask for a token with the audience as `resource`, then call the endpoint:
+
+<CodeGroup>
+
+```bash curl
+curl -s https://acme.clavixid.com/token \
+  -u "app-provisioner:$SECRET" \
+  -d grant_type=client_credentials \
+  -d resource=https://acme.clavixid.com/machine/graphql \
+  -d scope="clavix:users"
+
+curl -s https://acme.clavixid.com/machine/graphql \
+  -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+  -d '{"query":"mutation($e:EmailAddress!){ inviteUser(email:$e){ id email expiresAt } }","variables":{"e":"ada@example.com"}}'
+```
+
+```ts fetch
+const response = await fetch("https://acme.clavixid.com/machine/graphql", {
+  method: "POST",
+  headers: {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+  },
+  body: JSON.stringify({
+    query:
+      "mutation($e:EmailAddress!){ inviteUser(email:$e){ id email expiresAt } }",
+    variables: { e: "ada@example.com" },
+  }),
+});
+```
+
+</CodeGroup>
+
+To read a user, ask for `clavix:users.read` as well (a client holding both scopes asks for both):
+
+```bash
+curl -s https://acme.clavixid.com/machine/graphql \
+  -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+  -d '{"query":"query { user(email: \"a@b.c\") { id active emailVerified } }"}'
+```
+
+### What it enforces
+
+- The token's tenant is the only tenant it acts on. The host selects the tenant, and that tenant's own server checks the signature, the issuer and the audience; a token of another tenant is 401. A `tenantId` argument that names another tenant is `FORBIDDEN` (403).
+- A user token, a token without the scope (`insufficient_scope`) and a token for another audience are refused. The platform tenant has no machine API.
+- Call the issuer's own host: the audience and a DPoP proof's `htu` both come from the tenant's `issuer`. A call on another host of the tenant (an alias, a custom domain that is not the issuer) is a 401. After a change of the tenant's primary domain the issuer changes: store the machine audience as a resource again, then ask for new tokens.
+- Both schemes are accepted: `Authorization: Bearer <token>`, or `Authorization: DPoP <token>` with a `DPoP` proof when the client's tokens are DPoP-bound (a bound token sent as a plain Bearer is refused, 401).
+- **`user(email:)` and `user(id:)` read one user** (scope `clavix:users.read`, give exactly one argument): the id, `active` (false once disabled), `emailVerified`, the address, the creation date and `picture`, or `null` when the tenant has no such account. An address finds only the account whose own login is that address, in any case, and never a user of another tenant. It takes no import lock and cannot mark an address verified. The scopes are separate: a `clavix:users` token cannot read, and a `clavix:users.read` token cannot write (403 `FORBIDDEN` per operation; `machine` answers both).
+- **`TenantUser.picture`** is the absolute URL of the user's picture on the tenant's host, or `null`. Do not keep the URL as a permanent link: a new picture has a new key.
+- **Keeping your copy of a profile current.** An app that stores a copy of the name or the picture subscribes to the webhooks `user.profileUpdated`, `user.avatarChanged` and `user.avatarRemoved` and, on each, re-reads `user(id:)` for the user named in `data.userId`. The events carry ids only, never a value, so the read is the single source of truth and a redelivered event is harmless.
+- `enableUser` reopens a user `disableUser` locked (idempotent). Their ended sessions stay ended: they sign in again.
+- The activity log names the client as the actor, never a user.
+- `importUsers` takes 500 users a call, all or nothing, within the tenant's budget. `inviteUser` and `createUser` are rate limited per client and tenant, `enableUser`, `disableUser` and `deleteUser` more tightly (one bucket), `importUsers` by calls, and `user` reads in a budget of their own. Over a limit nothing runs: 429 `RATE_LIMITED` with `Retry-After`.
+- An invitation made this way has no inviter: `invitedBy` is empty.
+- The endpoint is server to server: browser headers some endpoints read are not used here.
+
+> [!NOTE]
+> `acme.clavixid.com` and `api.example.com` are examples. Use your own tenant's issuer.
