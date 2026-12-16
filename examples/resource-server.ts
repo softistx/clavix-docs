@@ -10,7 +10,7 @@ import {
 
 /** What the resource server knows about Clavix: the tenant's issuer and its own Resource URI. */
 export interface Trust {
-  /** The tenant's issuer, e.g. `https://acme.clavixid.com` (no trailing slash). */
+  /** The tenant's issuer, e.g. `https://example.clavixid.com` (no trailing slash). */
   issuer: string;
   /** The Resource's `uri` in Clavix: the `aud` every accepted token carries. */
   resource: string;

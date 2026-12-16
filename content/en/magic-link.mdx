@@ -14,7 +14,7 @@ On the tenant's host, `POST /graphql` with a JSON body (same origin as the page)
 | `confirmMagicLink(token)` | `String!`       | `{ user { id email name emailVerified }, expiresAt }` and the session cookie                 | `MAGIC_LINK_DISABLED` 404, `MAGIC_LINK_INVALID` 401                     |
 
 ```bash
-curl -s https://acme.clavixid.com/graphql -H 'content-type: application/json' \
+curl -s https://example.clavixid.com/graphql -H 'content-type: application/json' \
   -d '{"query":"mutation($e:EmailAddress!){ requestMagicLink(email:$e){ expiresAt } }","variables":{"e":"ada@example.com"}}'
 ```
 

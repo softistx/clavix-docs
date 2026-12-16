@@ -55,7 +55,7 @@ export const resource = clavixResource({
   audience: settings.audience,
   origin: settings.origin,
   scope: settings.scope,
-  replay: redisDpopReplayStore(redis.client, { name: "acme:dpop" }), // shared by every instance
+  replay: redisDpopReplayStore(redis.client, { name: "example:dpop" }), // shared by every instance
   viewerOf: async (principal) => {
     const user = await users.find(principal.subject); // `sub` is the janus id: no mapping
     return user && !user.disabled ? { id: user.id, roles: user.roles } : null; // null: 401 inactive
@@ -144,7 +144,7 @@ export const clavix = clavixRoutes({
     internalUrl: process.env.API_URL,
   },
   appOrigin: process.env.APP_ORIGIN,
-  scopes: ["acme:api"],
+  scopes: ["example:api"],
 });
 await clavix.ready(); // a bad environment stops the boot, every variable named
 ```

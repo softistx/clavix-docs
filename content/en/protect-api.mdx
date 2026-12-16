@@ -6,7 +6,7 @@ A resource server is your own API that accepts Clavix access tokens. Clavix does
 
 An application on an alxia API can use `@softistx/alxia-clavix` instead: it verifies the token and the DPoP proof, and maps the `sub` to your own viewer.
 
-You need the tenant's issuer (for example `https://acme.clavixid.com`) and the `uri` of your resource in Clavix, which is the `aud` of every token meant for you.
+You need the tenant's issuer (for example `https://example.clavixid.com`) and the `uri` of your resource in Clavix, which is the `aud` of every token meant for you. Here `example` stands for your tenant's slug.
 
 ```bash
 bun add jose
@@ -19,7 +19,7 @@ The discovery document is at `<issuer>/.well-known/openid-configuration` and nam
 <CodeGroup>
 
 ```bash curl
-curl -s https://acme.clavixid.com/.well-known/openid-configuration
+curl -s https://example.clavixid.com/.well-known/openid-configuration
 ```
 
 ```ts discover
@@ -306,4 +306,4 @@ A proof that fails for any `jose` reason is a `401` with `DPoP error="invalid_dp
 The handshake of a WebSocket is an HTTP `GET`: pass `method: "GET"` and the public `http(s)` URL of the upgrade path (not the `ws(s)` scheme), the token after the `DPoP` scheme and the single `DPoP` header. Verify the JWT first, as for any call. A browser cannot set headers on a WebSocket, so a browser client cannot send the proof there: keep the browser's socket on your application's own server, which holds the token and the key, or register that client Bearer-only. A proof is checked once, at the upgrade, while a connection outlives the token: close it when the token's `exp` passes.
 
 > [!NOTE]
-> `acme.clavixid.com` and `api.example.com` are examples. Use your own tenant's issuer and your resource's `uri`.
+> `example.clavixid.com` and `api.example.com` are examples. Use your own tenant's issuer and your resource's `uri`.

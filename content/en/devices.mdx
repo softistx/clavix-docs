@@ -35,20 +35,20 @@ The device asks for codes, shows the `verification_uri` and the `user_code`, the
 
 ```bash curl
 # 1. ask for codes
-curl -s https://acme.clavixid.com/device_authorization \
+curl -s https://example.clavixid.com/device_authorization \
   -d client_id=living-room-tv -d scope="openid email"
 # { "device_code": "...", "user_code": "BCDF-GHJK",
-#   "verification_uri": "https://acme.clavixid.com/device",
+#   "verification_uri": "https://example.clavixid.com/device",
 #   "verification_uri_complete": "...", "expires_in": 600, "interval": 5 }
 
 # 2. show verification_uri and user_code, then poll
-curl -s https://acme.clavixid.com/token \
+curl -s https://example.clavixid.com/token \
   -d grant_type=urn:ietf:params:oauth:grant-type:device_code \
   -d device_code=... -d client_id=living-room-tv
 ```
 
 ```ts fetch
-const issuer = "https://acme.clavixid.com";
+const issuer = "https://example.clavixid.com";
 
 const start = await fetch(`${issuer}/device_authorization`, {
   method: "POST",
@@ -126,4 +126,4 @@ The user code is typed by a person: case, spaces and the dash do not matter. The
 - A suspended or deleted tenant refuses `/device_authorization` and `/token` with `TENANT_SUSPENDED`.
 
 > [!NOTE]
-> `acme.clavixid.com` and `living-room-tv` are examples. Use your own tenant and client id.
+> `example.clavixid.com` and `living-room-tv` are examples. Use your own tenant and client id.

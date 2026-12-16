@@ -75,7 +75,7 @@ mutation {
 <CodeGroup>
 
 ```bash curl
-curl -s https://acme.clavixid.com/token -u agent:SECRET \
+curl -s https://example.clavixid.com/token -u agent:SECRET \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
   -d subject_token=USER_ACCESS_TOKEN \
   -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
@@ -83,7 +83,7 @@ curl -s https://acme.clavixid.com/token -u agent:SECRET \
 ```
 
 ```ts fetch
-const response = await fetch("https://acme.clavixid.com/token", {
+const response = await fetch("https://example.clavixid.com/token", {
   method: "POST",
   headers: {
     authorization: `Basic ${btoa(`agent:${process.env.SECRET}`)}`,

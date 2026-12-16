@@ -55,7 +55,7 @@ mutation ($tenantId: ID!) {
 <CodeGroup>
 
 ```bash curl
-curl -s https://acme.clavixid.com/token \
+curl -s https://example.clavixid.com/token \
   -u "billing-worker:$SECRET" \
   -d grant_type=client_credentials \
   -d resource=https://api.example.com/v1 \
@@ -64,7 +64,7 @@ curl -s https://acme.clavixid.com/token \
 ```
 
 ```ts fetch
-const response = await fetch("https://acme.clavixid.com/token", {
+const response = await fetch("https://example.clavixid.com/token", {
   method: "POST",
   headers: {
     authorization: `Basic ${btoa(`billing-worker:${process.env.SECRET}`)}`,
@@ -103,26 +103,26 @@ Revoking a token does not stop the client from asking for another. To cut it off
 
 A tenant's own client can manage that tenant's users without an operator, through `POST /machine/graphql` on the tenant's host (its issuer's origin). Six mutations (`inviteUser`, `createUser`, `disableUser`, `enableUser`, `deleteUser`, `importUsers`, behind the scope `clavix:users`) and two reads (`machine`, who the token is, and `user`, a lookup behind `clavix:users.read`). Nothing of the console is reachable. It is deny by default: each step below is an explicit setting.
 
-1. Store the machine audience as a resource of the tenant, with the scope `clavix:users`, and opt it in (`allowClientCredentials`). The audience is the issuer's origin plus `/machine/graphql`, for example `https://acme.clavixid.com/machine/graphql`.
+1. Store the machine audience as a resource of the tenant, with the scope `clavix:users`, and opt it in (`allowClientCredentials`). The audience is the issuer's origin plus `/machine/graphql`, for example `https://example.clavixid.com/machine/graphql`.
 2. Register a confidential client with the `client_credentials` grant and `clavix:users` in its `allowedScopes`. Only such a client can hold the scope: a client holding both a user grant and this one is stopped at the endpoint, so no user flow can ever carry it.
 3. Ask for a token with the audience as `resource`, then call the endpoint:
 
 <CodeGroup>
 
 ```bash curl
-curl -s https://acme.clavixid.com/token \
+curl -s https://example.clavixid.com/token \
   -u "app-provisioner:$SECRET" \
   -d grant_type=client_credentials \
-  -d resource=https://acme.clavixid.com/machine/graphql \
+  -d resource=https://example.clavixid.com/machine/graphql \
   -d scope="clavix:users"
 
-curl -s https://acme.clavixid.com/machine/graphql \
+curl -s https://example.clavixid.com/machine/graphql \
   -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
   -d '{"query":"mutation($e:EmailAddress!){ inviteUser(email:$e){ id email expiresAt } }","variables":{"e":"ada@example.com"}}'
 ```
 
 ```ts fetch
-const response = await fetch("https://acme.clavixid.com/machine/graphql", {
+const response = await fetch("https://example.clavixid.com/machine/graphql", {
   method: "POST",
   headers: {
     authorization: `Bearer ${token}`,
@@ -141,7 +141,7 @@ const response = await fetch("https://acme.clavixid.com/machine/graphql", {
 To read a user, ask for `clavix:users.read` as well (a client holding both scopes asks for both):
 
 ```bash
-curl -s https://acme.clavixid.com/machine/graphql \
+curl -s https://example.clavixid.com/machine/graphql \
   -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
   -d '{"query":"query { user(email: \"a@b.c\") { id active emailVerified } }"}'
 ```
@@ -162,4 +162,4 @@ curl -s https://acme.clavixid.com/machine/graphql \
 - The endpoint is server to server: browser headers some endpoints read are not used here.
 
 > [!NOTE]
-> `acme.clavixid.com` and `api.example.com` are examples. Use your own tenant's issuer.
+> `example.clavixid.com` and `api.example.com` are examples. Use your own tenant's issuer.

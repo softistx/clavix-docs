@@ -55,7 +55,7 @@ bun add @softistx/alxia-react-router
 import { oidcClient } from "@softistx/alxia-react-router/oidc";
 
 export const oidc = oidcClient({
-  issuer: "https://acme.clavixid.com",
+  issuer: "https://example.clavixid.com",
   clientId: process.env.CLIENT_ID!,
   clientSecret: process.env.CLIENT_SECRET!,
   redirectUri: "https://app.example.com/auth/callback",
@@ -103,4 +103,4 @@ A failure is a 401 with `WWW-Authenticate: DPoP error="invalid_token"` (or `inva
 Clavix signs the user in and issues the tokens. Your application keeps its own data: the roles and permissions of its own domain (or maps the resource's scopes and roles), and the key of its records, which is the token's `sub`.
 
 > [!NOTE]
-> Hosts such as `acme.clavixid.com` and `app.example.com` are examples. Use the issuer of your own tenant.
+> Hosts such as `example.clavixid.com` and `app.example.com` are examples: `example` stands for your tenant's slug. Use the issuer of your own tenant.
