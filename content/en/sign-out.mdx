@@ -149,9 +149,9 @@ Your receiver is a public endpoint that anyone can call, so it trusts nothing be
 - `iat` and `exp` are present and `exp` has not passed;
 - `events` is an object with the member `http://schemas.openid.net/event/backchannel-logout`;
 - it has a `sid` or a `sub` (both, when the `sid` is required), and **no `nonce`**;
-- its `jti` has not been seen: remember each `jti` until the token expires, so a replayed token does nothing.
+- its `jti` is recorded once the sessions are ended, until the token expires, so a replayed token is recognised.
 
-Then end the sessions it names: the one with that `sid`, or every session of the `sub`. Answer `200` (or `204`) when the token was valid, and `400` when it was not. Be idempotent: in an RP-initiated logout the client that started it still receives its own token, and a client that requires a `sid` may be sent a `sid` it does not know, which it ignores. The transport refuses private, loopback and link-local addresses and does not follow redirects.
+Then end the sessions it names: the one with that `sid`, or every session of the `sub`. Record the `jti` only after that succeeds, so a retry after a failure still ends the sessions. Answer `200` (or `204`) when the token was valid, `400` when it was not, and `503` when you could not fetch the keys or store the result, so Clavix retries. Be idempotent: in an RP-initiated logout the client that started it still receives its own token, and a client that requires a `sid` may be sent a `sid` it does not know, which it ignores. The transport refuses private, loopback and link-local addresses and does not follow redirects.
 
 ```ts
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
@@ -160,13 +160,16 @@ const issuer = "https://example.clavixid.com";
 const clientId = "web-app";
 const keys = createRemoteJWKSet(new URL(`${issuer}/jwks.json`));
 
+/** How long a `jti` is remembered, in seconds: longer than a logout token lives. */
+const TTL = 300;
+
 /** The one event a logout token must name (OpenID Connect Back-Channel Logout 1.0). */
 const EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
-/** Verify a logout token, then end the sessions it names. `seen` answers true the first time it sees a `jti`. */
+/** Verify a logout token, then end the sessions it names. `firstUse` answers true the first time it sees a `jti`; `endSessions` must be idempotent. */
 export async function receiveLogout(
   request: Request,
-  seen: (jti: string) => Promise<boolean>,
+  firstUse: (jti: string, ttlSeconds: number) => Promise<boolean>,
   endSessions: (who: { sub?: string; sid?: string }) => Promise<void>,
 ): Promise<Response> {
   const form = await request.formData();
@@ -201,11 +204,20 @@ export async function receiveLogout(
         payload,
         "sub",
       );
-    // Idempotent: a token seen before is acknowledged and does nothing.
-    if (await seen(payload.jti as string))
-      await endSessions({ sub: payload.sub, sid });
+    // End the sessions first, record the jti after: a retry of a failed delivery must still end them.
+    await endSessions({ sub: payload.sub, sid });
+    await firstUse(payload.jti as string, TTL);
     return new Response(null, { status: 200 });
   } catch (error) {
+    // Keys unreachable: not the token's fault, answer 503 so Clavix retries.
+    if (
+      error instanceof TypeError ||
+      (error instanceof errors.JOSEError &&
+        ["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID", "ERR_JOSE_GENERIC"].includes(
+          error.code,
+        ))
+    )
+      return new Response(null, { status: 503 });
     if (error instanceof errors.JOSEError)
       return new Response(null, { status: 400 });
     throw error; // your store is down: let Clavix retry
