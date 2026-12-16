@@ -28,7 +28,13 @@ export const isTranslated = (page: PageDef, language: Language): boolean =>
 /** Every page of the site, in nav order. The one source of URLs. */
 export const PAGES: readonly PageDef[] = [
   { id: "overview", slug: "", group: "start", ready: true },
-  { id: "quickstart", slug: "quickstart", group: "start", ready: true },
+  {
+    id: "quickstart",
+    slug: "quickstart",
+    group: "start",
+    ready: true,
+    untranslated: ["fr"],
+  },
   { id: "concepts", slug: "concepts", group: "start", ready: false },
   {
     id: "server-sign-in",
