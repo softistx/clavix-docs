@@ -142,4 +142,85 @@ Clavix sends a signed `logout_token` (a JWT with `sub`, `aud` set to your client
 
 A client that is down or refuses never fails the sign-out. Delivery is queued and retried with backoff over about an hour, and only the clients that failed are retried. A client that requires a `sid` gets one token per ended session (at most 50 per delivery) and every other client one token with the `sub` alone.
 
-Your receiver verifies the token against the tenant's JWKS, checks `iss`, `aud` and the `events` member naming the back-channel logout event of the OpenID Connect specification, and ends the sessions it holds for `sub`. Be idempotent: in an RP-initiated logout the client that started it still receives its own token, and a client that requires a `sid` may be sent a `sid` it does not know, which it ignores. The transport refuses private, loopback and link-local addresses and does not follow redirects.
+Your receiver is a public endpoint that anyone can call, so it trusts nothing before it has checked the logout token. Refuse it unless all of these hold:
+
+- the JWT's signature is valid against the tenant's JWKS, its `alg` is `ES256` and its header `typ` is `logout+jwt` (an ID token or an access token is not a logout token);
+- `iss` is your tenant's issuer and `aud` is your `client_id`;
+- `iat` and `exp` are present and `exp` has not passed;
+- `events` is an object with the member `http://schemas.openid.net/event/backchannel-logout`;
+- it has a `sid` or a `sub` (both, when the `sid` is required), and **no `nonce`**;
+- its `jti` is recorded once the sessions are ended, until the token expires, so a replayed token is recognised.
+
+Then end the sessions it names: the one with that `sid`, or every session of the `sub`. Record the `jti` only after that succeeds, so a retry after a failure still ends the sessions. Answer `200` (or `204`) when the token was valid, `400` when it was not, and `503` when you could not fetch the keys or store the result, so Clavix retries. Be idempotent: in an RP-initiated logout the client that started it still receives its own token, and a client that requires a `sid` may be sent a `sid` it does not know, which it ignores. The transport refuses private, loopback and link-local addresses and does not follow redirects.
+
+```ts
+import { createRemoteJWKSet, errors, jwtVerify } from "jose";
+
+const issuer = "https://example.clavixid.com";
+const clientId = "web-app";
+const keys = createRemoteJWKSet(new URL(`${issuer}/jwks.json`));
+
+/** How long a `jti` is remembered, in seconds: longer than a logout token lives. */
+const TTL = 300;
+
+/** The one event a logout token must name (OpenID Connect Back-Channel Logout 1.0). */
+const EVENT = "http://schemas.openid.net/event/backchannel-logout";
+
+/** Verify a logout token, then end the sessions it names. `firstUse` answers true the first time it sees a `jti`; `endSessions` must be idempotent. */
+export async function receiveLogout(
+  request: Request,
+  firstUse: (jti: string, ttlSeconds: number) => Promise<boolean>,
+  endSessions: (who: { sub?: string; sid?: string }) => Promise<void>,
+): Promise<Response> {
+  const form = await request.formData();
+  const logoutToken = form.get("logout_token");
+  if (typeof logoutToken !== "string")
+    return new Response(null, { status: 400 });
+  try {
+    const { payload } = await jwtVerify(logoutToken, keys, {
+      issuer, // iss: your tenant
+      audience: clientId, // aud: your client
+      typ: "logout+jwt", // never an ID token or an access token
+      algorithms: ["ES256"],
+      requiredClaims: ["iat", "exp", "jti", "events"],
+    });
+    const events = payload.events as Record<string, unknown> | undefined;
+    if (events === undefined || !(EVENT in events))
+      throw new errors.JWTClaimValidationFailed(
+        "no logout event",
+        payload,
+        "events",
+      );
+    if ("nonce" in payload)
+      throw new errors.JWTClaimValidationFailed(
+        "a logout token has no nonce",
+        payload,
+        "nonce",
+      );
+    const sid = typeof payload.sid === "string" ? payload.sid : undefined;
+    if (sid === undefined && payload.sub === undefined)
+      throw new errors.JWTClaimValidationFailed(
+        "neither sid nor sub",
+        payload,
+        "sub",
+      );
+    // End the sessions first, record the jti after: a retry of a failed delivery must still end them.
+    await endSessions({ sub: payload.sub, sid });
+    await firstUse(payload.jti as string, TTL);
+    return new Response(null, { status: 200 });
+  } catch (error) {
+    // Keys unreachable: not the token's fault, answer 503 so Clavix retries.
+    if (
+      error instanceof TypeError ||
+      (error instanceof errors.JOSEError &&
+        ["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID", "ERR_JOSE_GENERIC"].includes(
+          error.code,
+        ))
+    )
+      return new Response(null, { status: 503 });
+    if (error instanceof errors.JOSEError)
+      return new Response(null, { status: 400 });
+    throw error; // your store is down: let Clavix retry
+  }
+}
+```

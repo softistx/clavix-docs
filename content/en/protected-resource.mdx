@@ -55,7 +55,7 @@ export async function discoverResource(
 
 ## Response
 
-`200` JSON, `Cache-Control: public, max-age=300`, `Access-Control-Allow-Origin: *`:
+`200` JSON, `Cache-Control: public, max-age=300`, `Access-Control-Allow-Origin: *`. The scopes below (`mcp:read`, `mcp:write`) are illustrative: list your own resource's scopes.
 
 ```json
 {
@@ -92,6 +92,19 @@ A token that is valid but lacks a scope is `403` with `error="insufficient_scope
 ## Errors
 
 A client that cannot read the document (a status other than `200`, a `resource` different from the URL it called, or an issuer it does not trust in `authorization_servers`) must stop and not send credentials.
+
+## Verify the token
+
+The document only tells a client where to sign in. Each request still needs checking by the resource server, before anything runs. Refuse it with `401` (or `403` for a missing scope) unless:
+
+1. the signature is valid against the tenant's JWKS (`jwks_uri` of [discovery](/en/reference/discovery)), with an algorithm you allow and `typ` `at+jwt`;
+2. `iss` is the tenant's issuer;
+3. `aud` is this resource's URI, the `resource` of the document;
+4. `exp` is in the future, with a few seconds of clock tolerance;
+5. `scope` holds what the route needs;
+6. a DPoP-bound token (`cnf.jkt`) comes with a valid proof of that key.
+
+Never pass the token you received on to another API: it was issued for your resource. Exchange it for one issued for the upstream (see [Agents' tokens](/en/guides/token-exchange)). [Protect your API](/en/guides/protect-your-api) has the code.
 
 ## See also
 

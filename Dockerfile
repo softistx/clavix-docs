@@ -24,6 +24,6 @@ COPY --from=build /app/build ./build
 USER bun
 EXPOSE 3000
 # /health is alxia's liveness probe (200 "ok"), answered before every middleware.
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=3s --start-period=120s --retries=3 \
   CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/health" || exit 1
 CMD ["bun", "--no-install", "build/server/index.js"]

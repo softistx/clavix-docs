@@ -36,6 +36,7 @@ export const ALLOWED_HOSTS: readonly RegExp[] = [
   /^www\.w3\.org$/,
   /^(?:www\.)?sitemaps\.org$/,
   /^schema\.org$/,
+  /^schemas\.openid\.net$/,
   /^(?:127\.0\.0\.1|0\.0\.0\.0)$/,
 ];
 

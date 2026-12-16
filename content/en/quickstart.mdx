@@ -41,7 +41,7 @@ mutation ($tenantId: ID!) {
 
 Keep two values: the client's `id` and its `clientSecret`, which is shown once. Put them in your secret store, never in the repository.
 
-- Redirect URIs are matched exactly, scheme, host, path and query. List the callback of every environment.
+- Redirect URIs are matched exactly, scheme, host, path and query. List the callback of every environment. (A native app's `http` loopback address, `127.0.0.1` or `[::1]`, may use any port: RFC 8252.)
 - `https://app.example.com/signed-out` is where the browser lands after a sign-out. It is matched exactly as well.
 
 ## Sign the user in
@@ -83,7 +83,9 @@ export const loader = signInRoute(oidc).loader;
 import { callbackRoute } from "@softistx/alxia-react-router/oidc";
 import { oidc } from "../oidc.server";
 
-export const loader = callbackRoute(oidc, { errorPath: "/sign-in/failed" }).loader;
+export const loader = callbackRoute(oidc, {
+  errorPath: "/sign-in/failed",
+}).loader;
 ```
 
 ```ts filename="app/routes/sign-out.ts"
@@ -103,7 +105,7 @@ If Clavix is your application's only way in, `@softistx/alxia-react-router/clavi
 
 ### What goes over the wire
 
-Behind the three routes are four requests. You do not write them with the package, but a back end on another stack does, and reading them makes every refusal easier to understand. In each pair, the `curl` tab is the raw request and the other tab is the same call in TypeScript. The TypeScript is compiled with this site, so it stays true to the packages it uses.
+Behind the three routes are three requests and the checks that follow. You do not write them with the package, but a back end on another stack does, and reading them makes every refusal easier to understand. In each pair, the `curl` tab is the raw request and the other tab is the same call in TypeScript. The TypeScript is compiled with this site, so it stays true to the packages it uses.
 
 A confidential client authenticates with HTTP Basic (`client_secret_basic`): a `client_secret` in the body is refused. A public client sends `client_id` in the body, with no secret.
 
@@ -125,29 +127,38 @@ curl -s -X POST https://example.clavixid.com/par \
 ```
 
 ```ts fetch
-const response = await fetch(`${client.issuer}/par`, {
-  method: "POST",
-  headers: {
-    authorization: basic(client), // Basic base64(client_id:client_secret)
-    "content-type": "application/x-www-form-urlencoded",
-  },
-  body: new URLSearchParams({
-    response_type: "code",
-    redirect_uri: client.redirectUri,
-    scope: "openid profile email offline_access",
-    state,
-    nonce,
-    code_challenge: await challengeOf(verifier), // base64url(SHA-256(verifier))
-    code_challenge_method: "S256",
-  }),
-});
-if (response.status !== 201) throw new Error(`PAR answered ${response.status}`);
-const { request_uri } = await response.json();
+async function push(
+  client: Client,
+  state: string,
+  nonce: string,
+  verifier: string,
+): Promise<string> {
+  const response = await fetch(`${client.issuer}/par`, {
+    method: "POST",
+    headers: {
+      authorization: basic(client), // Basic base64(client_id:client_secret)
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      response_type: "code",
+      redirect_uri: client.redirectUri,
+      scope: "openid profile email offline_access",
+      state,
+      nonce,
+      code_challenge: await challengeOf(verifier), // base64url(SHA-256(verifier))
+      code_challenge_method: "S256",
+    }),
+  });
+  if (response.status !== 201)
+    throw new Error(`PAR answered ${response.status}`);
+  const { request_uri } = await response.json();
+  return request_uri;
+}
 ```
 
 </CodeGroup>
 
-**2. Send the browser to [authorize](/en/reference/authorize).** The request itself stays at Clavix; the address carries only the client and the reference. The user signs in there, then the browser comes back to your redirect URI with `code` and `state`. Check that `state` is the one you sent.
+**2. Send the browser to [authorize](/en/reference/authorize).** The request itself stays at Clavix; the address carries only the client and the reference. The user signs in there, then the browser comes back to your redirect URI with `code` and `state`. Check that `state` is the one you sent (step 4).
 
 ```text
 https://example.clavixid.com/authorize?client_id=CLIENT_ID&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A...
@@ -170,40 +181,73 @@ curl -s -X POST https://example.clavixid.com/token \
 ```
 
 ```ts fetch
-import { generateDpopKey, signDpopProof } from "@softistx/alxia-react-router/oidc";
+import {
+  generateDpopKey,
+  signDpopProof,
+} from "@softistx/alxia-react-router/oidc";
 
-const key = await generateDpopKey(); // one key per sign-in, kept with the session
+async function exchange(client: Client, code: string, verifier: string) {
+  const key = await generateDpopKey(); // one key per sign-in, kept with the session
 
-let nonce: string | undefined;
-for (let attempt = 0; attempt < 2; attempt++) {
-  const proof = await signDpopProof(key, {
-    method: "POST",
-    url: `${client.issuer}/token`,
-    nonce,
-  });
-  const response = await fetch(`${client.issuer}/token`, {
-    method: "POST",
-    headers: {
-      authorization: basic(client),
-      "content-type": "application/x-www-form-urlencoded",
-      dpop: proof,
-    },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: client.redirectUri,
-      code_verifier: verifier,
-    }),
-  });
-  nonce = response.headers.get("dpop-nonce") ?? undefined;
-  if (response.ok) return await response.json(); // access_token, id_token, ...
-  if (nonce === undefined) throw new Error(`token answered ${response.status}`);
+  let nonce: string | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const proof = await signDpopProof(key, {
+      method: "POST",
+      url: `${client.issuer}/token`,
+      nonce,
+    });
+    const response = await fetch(`${client.issuer}/token`, {
+      method: "POST",
+      headers: {
+        authorization: basic(client),
+        "content-type": "application/x-www-form-urlencoded",
+        dpop: proof,
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: client.redirectUri,
+        code_verifier: verifier,
+      }),
+    });
+    nonce = response.headers.get("dpop-nonce") ?? undefined;
+    if (response.ok) return await response.json(); // access_token, id_token, ...
+    if (nonce === undefined)
+      throw new Error(`token answered ${response.status}`);
+  }
+  throw new Error("the DPoP nonce was refused twice");
 }
 ```
 
 </CodeGroup>
 
 The access token is bound to the key that signed the proof. Sent without a proof of that key, it is refused.
+
+**4. Check the answer before you trust it.** The redirect's `state` must be the one you sent at step 1, and the ID token is a signed claim you verify yourself: its signature against the tenant's keys (the `jwks_uri` of [discovery](/en/reference/discovery)), its `iss` (your issuer), its `aud` (your `client_id`), its algorithm (`ES256`) and its `exp`, then its `nonce`, which must be the one you sent. A token that fails any of these is not a sign-in.
+
+```ts fetch
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+async function verifySignIn(
+  client: Client,
+  saved: Saved,
+  returned: URLSearchParams,
+  idToken: string,
+) {
+  if (returned.get("state") !== saved.state) throw new Error("state mismatch");
+
+  const keys = createRemoteJWKSet(new URL(`${client.issuer}/jwks.json`));
+  const { payload } = await jwtVerify(idToken, keys, {
+    issuer: client.issuer,
+    audience: client.clientId,
+    algorithms: ["ES256"],
+  });
+  if (payload.nonce !== saved.nonce) throw new Error("nonce mismatch");
+  return payload; // `sub` is the user's stable id
+}
+```
+
+`jwtVerify` of [`jose`](https://www.npmjs.com/package/jose) checks the signature, `iss`, `aud`, the algorithm and `exp` in one call; the `state` and the `nonce` are yours to compare. The package does all of it in the three routes above.
 
 ## Read the user
 
@@ -217,7 +261,10 @@ export async function loader({ request }: { request: Request }) {
   const user = await oidc.requireOidcUser(request);
   const { sub, name, email, picture } = user.claims;
   // `headers` holds a Set-Cookie when the tokens were just refreshed: always send it.
-  return Response.json({ sub, name, email, picture }, { headers: user.headers });
+  return Response.json(
+    { sub, name, email, picture },
+    { headers: user.headers },
+  );
 }
 ```
 
@@ -240,7 +287,10 @@ import { dpopFetch } from "@softistx/alxia-react-router/oidc";
 
 const user = await oidc.requireOidcUser(request);
 // Signs the proof, retries once on a new nonce and refreshes the token when due.
-const response = await dpopFetch(oidc, user)("https://example.clavixid.com/userinfo");
+const response = await dpopFetch(
+  oidc,
+  user,
+)("https://example.clavixid.com/userinfo");
 const claims = await response.json();
 ```
 
@@ -250,7 +300,7 @@ const claims = await response.json();
 
 Sign-out is a `POST` from your application, so a link or an image cannot sign a user out. The route you added clears the session cookie, [revokes](/en/reference/revoke) the refresh and access tokens, then sends the browser to Clavix's [`end_session_endpoint`](/en/reference/end-session) with the ID token as `id_token_hint`. Clavix ends its own session and brings the browser back to the post-logout address you registered.
 
-```tsx
+```tsx schematic
 <form method="post" action="/sign-out">
   <button type="submit">Sign out</button>
 </form>

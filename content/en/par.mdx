@@ -28,7 +28,7 @@ The body is `application/x-www-form-urlencoded`, at most 16 KiB. A parameter tha
     { name: "code_challenge_method", type: "string", required: true, description: "S256" },
     { name: "state", type: "string", description: "Given back on the redirect; at most 1024 characters." },
     { name: "nonce", type: "string", description: "Copied into the ID token; at most 1024 characters." },
-    { name: "resource", type: "string", description: "The API the token is for (RFC 8707). Defaults to the tenant's default resource." },
+    { name: "resource", type: "string", description: "The API the token is for (RFC 8707). When absent, the default resource: the issuer's `/userinfo`, which only accepts the identity scopes. Always send it for your own API." },
     { name: "prompt", type: "string", description: "Space-separated: none, login, consent, select_account. `none` cannot be combined." },
     { name: "max_age", type: "integer", description: "Maximum age in seconds of the user's authentication." },
     { name: "login_hint", type: "string", description: "A hint for the sign-in page; at most 1024 characters." },

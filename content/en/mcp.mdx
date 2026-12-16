@@ -123,15 +123,29 @@ query {
 {
   "resource": "https://api.example.com/mcp",
   "authorization_servers": ["https://example.clavixid.com"],
-  "scopes_supported": ["read", "write"]
+  "scopes_supported": ["read", "write"],
+  "bearer_methods_supported": ["header"]
 }
 ```
 
-- The issuer is the tenant's (its primary custom host when it has one). The scopes are the resource's own.
+- The issuer is the tenant's (its primary custom host when it has one). The scopes are the resource's own. `bearer_methods_supported` is always `["header"]`: the token goes in the `Authorization` header, never in the query.
 - When the tenant requires DPoP, the document adds `dpop_signing_alg_values_supported` (`ES256`, `EdDSA`) and `dpop_bound_access_tokens_required: true`.
 - The document is computed on each read, so a scope or a policy change shows at once.
 
 To serve it from your own server, build it with `protectedResource({ resource, issuer, scopes }).metadata` from `@softistx/janus-oauth`, and answer your 401s with the same package's `challenge()`.
+
+### Verify every token your MCP server receives
+
+Publishing the document does not protect the server: every request still carries a token you must check yourself, before any tool runs. Reject the request with `401` and the `challenge()` unless all of these hold:
+
+1. **Signature.** The JWT is signed by a key of the tenant's JWKS (`jwks_uri` of [discovery](/en/reference/discovery)), with an algorithm you allow, and its `typ` is `at+jwt`.
+2. **Issuer.** `iss` is exactly the tenant's issuer.
+3. **Audience.** `aud` is this server's own resource URI, in its canonical spelling. A token issued for another resource is refused, even when it is valid and unexpired.
+4. **Expiry.** `exp` is in the future (allow a few seconds of clock tolerance), and `nbf`, when present, has passed.
+5. **Scope.** The token's `scope` holds what the tool needs (`403 insufficient_scope` with the scope in the challenge otherwise).
+6. **Binding.** When the token is DPoP-bound (`cnf.jkt`), the request carries a valid proof of that key.
+
+Never forward the token you received to another API: its audience is your server, so the upstream refuses it, and if it accepted it you would be a confused deputy. To call an upstream on the user's behalf, exchange the token for one issued for that upstream (see [Token exchange](/en/guides/token-exchange)). The code that does all of this, with its error handling, is on [Protect your API](/en/guides/protect-your-api).
 
 ## Drive the console from an agent
 

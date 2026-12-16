@@ -15,7 +15,7 @@
     "check:parity": "bun scripts/check-parity.ts",
     "check:private": "bun scripts/check-private-names.ts",
     "check:links": "bun scripts/check-links.ts",
-    "check:examples": "bun check -p examples/tsconfig.json",
+    "check:examples": "bun check -p examples/tsconfig.json && bun scripts/check-fences.ts",
     "test": "bun test ./app/ ./scripts/",
     "verify": "bun run check:ci && bun run typecheck && bun run check:parity && bun run check:private && bun run check:links && bun run check:examples && bun run test && bun run build && bun run check:no-maps && bun run smoke",
     "check:no-maps": "bun scripts/check-no-maps.ts",
@@ -40,6 +40,8 @@
     "@mdx-js/mdx": "^3.1.1",
     "@mdx-js/rollup": "^3.1.1",
     "@react-router/dev": "^8.5.4",
+    "@softistx/alxia-clavix": "^0.14.0",
+    "@softistx/alxia-redis": "^0.10.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
     "@types/mdx": "^2.0.14",
@@ -50,6 +52,7 @@
     "jose": "^6",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "zod": "^4.6.7"
   }
 }

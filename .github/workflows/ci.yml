@@ -24,9 +24,10 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies
+        # A read-only registry token (NPM_READ_TOKEN), never the publish token.
         run: bun install --frozen-lockfile
         env:
-          NPM_SOFTISTX_READ_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_SOFTISTX_READ_TOKEN: ${{ secrets.NPM_READ_TOKEN }}
       - name: Verify
         # Biome, typecheck, content parity, private names, links, examples, tests, build, no source maps.
         run: bun run verify

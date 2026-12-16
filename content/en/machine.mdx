@@ -83,7 +83,7 @@ const { access_token } = await response.json();
 
 </CodeGroup>
 
-`resource` is required: a request without it falls back to the tenant's default resource (userinfo), which never opts in, so it is `invalid_target`. A scope outside `allowedScopes` is `invalid_scope`; with no `scope` the client gets `defaultScopes`.
+`resource` is required: a request without it falls back to the tenant's default resource (userinfo), which never opts in, so it is `invalid_target`. A scope the client may not ask for (outside `allowedScopes`) is dropped silently: the token is cut to the allowed ones, and the answer's `scope` lists what it really carries, so always compare it with what you asked for. `invalid_scope` is only for a scope the resource does not offer, or when nothing is left after the cut. With no `scope` the client gets `defaultScopes` that the resource offers.
 
 | Answer                   | Meaning                                                          |
 | ------------------------ | ---------------------------------------------------------------- |
@@ -91,7 +91,7 @@ const { access_token } = await response.json();
 | `unauthorized_client`    | the client does not list the grant                               |
 | `invalid_client` (401)   | wrong secret, or a public client                                 |
 | `invalid_target`         | the resource is unknown, not opted in, or missing                |
-| `invalid_scope`          | a scope outside `allowedScopes` (or not defined on the resource) |
+| `invalid_scope`          | a scope the resource does not offer, or none left after the cut to `allowedScopes` |
 
 ## What a token reaches
 
