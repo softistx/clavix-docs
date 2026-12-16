@@ -1,0 +1,120 @@
+export const description =
+  "Pushed authorization requests (RFC 9126): push the authorization request from your server and get a one-use request_uri.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="POST" path="/par">
+  Pushed authorization request. Client authentication: client_secret_basic for a confidential client, none for a public client.
+</ApiEndpoint>
+
+The request is sent from your server, so the authorization parameters never travel in the browser's address bar. The answer is a `request_uri` that you give to [`/authorize`](/en/reference/authorize). A client can be configured to require PAR; the [quickstart](/en/quickstart) does.
+
+## Authentication
+
+- A confidential client sends `Authorization: Basic base64(client_id:client_secret)` (`client_secret_basic`, with both values form-urlencoded before encoding). A `client_secret` in the body is refused.
+- A public client sends `client_id` in the body and no secret. Basic sent by a public client is refused as `invalid_client`.
+- DPoP: send a `DPoP` header carrying a proof, or `dpop_jkt` in the body (the base64url SHA-256 thumbprint of your key, 43 characters). The request is then bound to that key, and the token request that follows must prove the same key. See [DPoP](/en/guides/token-exchange#dpop).
+
+## Request
+
+The body is `application/x-www-form-urlencoded`, at most 16 KiB. A parameter that is repeated is refused. The parameters are those of [`/authorize`](/en/reference/authorize), except that `request_uri` is not accepted here.
+
+<ParamTable
+  params={[
+    { name: "client_id", type: "string", required: true, description: "Required for a public client; with Basic it must be the same client." },
+    { name: "response_type", type: "string", required: true, description: "code" },
+    { name: "redirect_uri", type: "string", required: true, description: "One of the client's registered redirect URIs, exactly." },
+    { name: "scope", type: "string", required: true, description: "Space-separated scopes the resource offers." },
+    { name: "code_challenge", type: "string", required: true, description: "The base64url SHA-256 of your PKCE verifier." },
+    { name: "code_challenge_method", type: "string", required: true, description: "S256" },
+    { name: "state", type: "string", description: "Given back on the redirect; at most 1024 characters." },
+    { name: "nonce", type: "string", description: "Copied into the ID token; at most 1024 characters." },
+    { name: "resource", type: "string", description: "The API the token is for (RFC 8707). Defaults to the tenant's default resource." },
+    { name: "prompt", type: "string", description: "Space-separated: none, login, consent, select_account. `none` cannot be combined." },
+    { name: "max_age", type: "integer", description: "Maximum age in seconds of the user's authentication." },
+    { name: "login_hint", type: "string", description: "A hint for the sign-in page; at most 1024 characters." },
+    { name: "acr_values", type: "string", description: "Space-separated authentication context classes." },
+    { name: "dpop_jkt", type: "string", description: "Thumbprint of the key the code and tokens are bound to." },
+  ]}
+/>
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://example.clavixid.com/par \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d response_type=code \
+  -d redirect_uri=https://app.example.com/auth/callback \
+  -d "scope=openid profile email offline_access" \
+  -d state=$STATE \
+  -d code_challenge=$CODE_CHALLENGE \
+  -d code_challenge_method=S256
+```
+
+```ts fetch
+import { basicAuth, ISSUER, readJson } from "./reference-common";
+
+export interface PushedRequest {
+  request_uri: string;
+  expires_in: number;
+}
+
+/** Pushes an authorization request; the answer is `201` with a `request_uri`. */
+export async function pushAuthorizationRequest(
+  clientId: string,
+  clientSecret: string,
+  codeChallenge: string,
+  state: string,
+): Promise<PushedRequest> {
+  const response = await fetch(`${ISSUER}/par`, {
+    method: "POST",
+    headers: { authorization: basicAuth(clientId, clientSecret) },
+    body: new URLSearchParams({
+      response_type: "code",
+      redirect_uri: "https://app.example.com/auth/callback",
+      scope: "openid profile email offline_access",
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
+    }),
+  });
+  return readJson<PushedRequest>(response);
+}
+```
+
+</CodeGroup>
+
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
+## Response
+
+`201 Created`:
+
+```json
+{
+  "request_uri": "urn:ietf:params:oauth:request_uri:...",
+  "expires_in": 60
+}
+```
+
+The `request_uri` works once and for a short time (`expires_in` seconds, 60 by default). A reused or expired one is refused at `/authorize` as `invalid_request_uri`.
+
+## Errors
+
+Every error is JSON, never a redirect: `{ "error": "...", "error_description": "..." }` with status `400`, except `invalid_client` which is `401` with `WWW-Authenticate: Basic realm="oauth"`.
+
+| Code | Status | Cause |
+| --- | --- | --- |
+| `invalid_client` | 401 | Unknown client, wrong secret, a `client_secret` in the body, or Basic from a public client. |
+| `invalid_request` | 400 | A required parameter is missing or repeated, the body is not form-urlencoded or over 16 KiB, `redirect_uri` is not registered, `code_challenge_method` is not `S256`, `state` is over 1024 characters, a `request_uri` was sent, or `client_id` differs from the Basic header's. |
+| `unsupported_response_type` | 400 | `response_type` is not `code`. |
+| `invalid_scope` | 400 | A requested scope is not offered for the resource, or no scope was asked. |
+| `invalid_target` | 400 | `resource` is not one the tenant issues tokens for. |
+| `invalid_dpop_proof` | 400 | The proof is invalid, or `dpop_jkt` does not match the proof's key. |
+| `use_dpop_nonce` | 400 | Sign a new proof with the `DPoP-Nonce` header's value and send the request again. |
+| `unauthorized_client` | 400 | The client may not use the code flow. |
+
+A request that uses `GET` answers `404` with an empty body.
+
+## See also
+
+[Server sign-in](/en/guides/server-sign-in) pushes the request for you; [Authorize](/en/reference/authorize) takes the `request_uri`.

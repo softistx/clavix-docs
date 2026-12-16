@@ -1,0 +1,134 @@
+export const description =
+  "The discovery documents of a tenant: the OpenID Connect configuration and the OAuth authorization server metadata, with every endpoint and capability they announce.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="GET" path="/.well-known/openid-configuration">
+  OpenID Connect discovery. No authentication.
+</ApiEndpoint>
+
+<ApiEndpoint method="GET" path="/.well-known/oauth-authorization-server">
+  OAuth 2.0 authorization server metadata (RFC 8414). No authentication.
+</ApiEndpoint>
+
+Every tenant is its own issuer, at `https://example.clavixid.com` (`example` is your tenant's slug). Both documents are public JSON, served with `Cache-Control: public, max-age=300` and `Access-Control-Allow-Origin: *`, so a browser or a server can read them without credentials. Read the endpoints from the document instead of writing them in your code.
+
+The OpenID Connect document is the OAuth one plus the members that belong to OpenID Connect: `userinfo_endpoint`, `end_session_endpoint`, the ID token and claim members. A client that only needs OAuth can read either.
+
+## Request
+
+<CodeGroup>
+
+```bash curl
+curl -s https://example.clavixid.com/.well-known/openid-configuration
+curl -s https://example.clavixid.com/.well-known/oauth-authorization-server
+```
+
+```ts fetch
+import { ISSUER } from "./reference-common";
+
+export interface AuthorizationServerMetadata {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  jwks_uri: string;
+  pushed_authorization_request_endpoint?: string;
+  device_authorization_endpoint?: string;
+  revocation_endpoint?: string;
+  userinfo_endpoint?: string;
+  end_session_endpoint?: string;
+  grant_types_supported: string[];
+  dpop_signing_alg_values_supported?: string[];
+}
+
+/** `document` is `openid-configuration` (OpenID Connect) or `oauth-authorization-server` (OAuth). */
+export async function fetchMetadata(
+  document: "openid-configuration" | "oauth-authorization-server",
+): Promise<AuthorizationServerMetadata> {
+  const response = await fetch(`${ISSUER}/.well-known/${document}`);
+  if (!response.ok) throw new Error(`discovery answered ${response.status}`);
+  const metadata = (await response.json()) as AuthorizationServerMetadata;
+  if (metadata.issuer !== ISSUER) throw new Error("another issuer answered");
+  return metadata;
+}
+```
+
+</CodeGroup>
+
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
+Check that `issuer` equals the address you asked, and refuse the document otherwise.
+
+## Members
+
+<ParamTable
+  params={[
+    { name: "issuer", type: "string", description: "The tenant's issuer URL. It is the `iss` of every token and of the authorization response." },
+    { name: "authorization_endpoint", type: "string", description: "/authorize" },
+    { name: "token_endpoint", type: "string", description: "/token" },
+    { name: "pushed_authorization_request_endpoint", type: "string", description: "/par" },
+    { name: "device_authorization_endpoint", type: "string", description: "/device_authorization" },
+    { name: "revocation_endpoint", type: "string", description: "/revoke" },
+    { name: "introspection_endpoint", type: "string", description: "/introspect. Confidential clients only." },
+    { name: "jwks_uri", type: "string", description: "/jwks.json" },
+    { name: "userinfo_endpoint", type: "string", description: "/userinfo (OpenID Connect document only)." },
+    { name: "end_session_endpoint", type: "string", description: "/end-session (OpenID Connect document only)." },
+    { name: "registration_endpoint", type: "string", description: "/register. Present only when the tenant allows agents to register." },
+    { name: "response_types_supported", type: "string[]", description: "[\"code\"]" },
+    { name: "response_modes_supported", type: "string[]", description: "[\"query\"]" },
+    { name: "grant_types_supported", type: "string[]", description: "authorization_code, refresh_token, the device code and token exchange URNs, and client_credentials when the tenant enables it." },
+    { name: "code_challenge_methods_supported", type: "string[]", description: "[\"S256\"]. PKCE is mandatory." },
+    { name: "token_endpoint_auth_methods_supported", type: "string[]", description: "[\"none\", \"client_secret_basic\"]" },
+    { name: "dpop_signing_alg_values_supported", type: "string[]", description: "[\"ES256\", \"EdDSA\"]" },
+    { name: "scopes_supported", type: "string[]", description: "The scopes the tenant offers, openid and offline_access among them." },
+    { name: "authorization_response_iss_parameter_supported", type: "boolean", description: "true: the authorization response carries `iss`." },
+    { name: "id_token_signing_alg_values_supported", type: "string[]", description: "[\"ES256\"]" },
+    { name: "claims_supported", type: "string[]", description: "The claims an ID token or userinfo can carry." },
+    { name: "backchannel_logout_supported", type: "boolean", description: "true. See [Sign out](/en/guides/sign-out)." },
+  ]}
+/>
+
+The list is the set a tenant announces today; a member you need is always in the document you fetched, never assumed. `client_credentials` appears in `grant_types_supported` only on a tenant that enabled it (see [Machine to machine](/en/guides/machine-to-machine)).
+
+## Errors
+
+A wrong method (anything but `GET`) or an unknown path answers `404` with an empty body. A tenant that does not exist or is unreachable has no document: treat any status other than `200` as a failed discovery and keep the last good copy.
+
+## Shared helpers
+
+Every TypeScript example of this reference imports these few helpers from `./reference-common`: the issuer, the `client_secret_basic` header and a reader that turns an OAuth refusal into an error. Copy them once into your project.
+
+```ts reference-common.ts
+/** The issuer of a tenant: `example` stands for your tenant's slug. */
+export const ISSUER = "https://example.clavixid.com";
+
+/** The error body of every OAuth endpoint (RFC 6749 section 5.2). */
+export interface OAuthErrorBody {
+  error: string;
+  error_description?: string;
+}
+
+/** `client_secret_basic`: the id and the secret form-urlencoded, then Basic. */
+export function basicAuth(clientId: string, clientSecret: string): string {
+  const encode = (value: string) =>
+    encodeURIComponent(value).replace(/%20/g, "+");
+  return `Basic ${btoa(`${encode(clientId)}:${encode(clientSecret)}`)}`;
+}
+
+/** Throws the endpoint's refusal as an Error whose message is the error code. */
+export async function readJson<T>(response: Response): Promise<T> {
+  const body: unknown = await response.json();
+  if (!response.ok) {
+    const refusal = body as OAuthErrorBody;
+    throw new Error(
+      `${response.status} ${refusal.error}: ${refusal.error_description ?? ""}`,
+    );
+  }
+  return body as T;
+}
+```
+
+## See also
+
+- [The token endpoint](/en/reference/token) and [the JWKS](/en/reference/jwks) are the two endpoints a resource server reads from this document.
+- [Protect your API](/en/guides/protect-your-api) verifies tokens with `jwks_uri`.
+- [Protected resource metadata](/en/reference/protected-resource) is the document your API publishes in turn.

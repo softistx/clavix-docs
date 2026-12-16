@@ -1,0 +1,236 @@
+export const description =
+  "The token endpoint: the authorization code, refresh token, client credentials, device code and token exchange grants, with their parameters, answers and errors.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="POST" path="/token">
+  Token request. Client authentication: client_secret_basic for a confidential client, none for a public client. DPoP optional or required per client.
+</ApiEndpoint>
+
+One endpoint, five grants, chosen by `grant_type`. A confidential client authenticates with `Authorization: Basic` (see [Authentication](#authentication)); a public client sends `client_id` in the body.
+
+## Request
+
+The body is `application/x-www-form-urlencoded`, at most 16 KiB. A JSON body, another media type or a repeated parameter is refused as `invalid_request`; the query string is ignored. `POST` only: any other method answers `404` with an empty body.
+
+<ParamTable
+  params={[
+    { name: "grant_type", type: "string", required: true, description: "authorization_code, refresh_token, client_credentials, urn:ietf:params:oauth:grant-type:device_code or urn:ietf:params:oauth:grant-type:token-exchange." },
+    { name: "client_id", type: "string", description: "Required for a public client. With Basic it must match the header." },
+  ]}
+/>
+
+## Authentication
+
+- `client_secret_basic`: `Authorization: Basic base64(client_id:client_secret)`, both values form-urlencoded first. This is the only way to send a secret: a `client_secret` parameter is refused as `invalid_client`.
+- Public clients send no secret. Basic sent by a public client is refused as `invalid_client`.
+- DPoP: add a `DPoP` header with a proof (`typ` `dpop+jwt`, `htm` `POST`, `htu` the token URL). The access token then has `token_type: DPoP` and is bound to the key. A tenant or a client can require it. The first proof of a session is usually answered `400 use_dpop_nonce` with a `DPoP-Nonce` header: sign a new proof with that nonce and send the request once more (the code is not spent). See [Protect your API](/en/guides/protect-your-api) for the resource side.
+
+<CodeGroup>
+
+```bash curl
+# A confidential client; $PROOF is a DPoP proof signed with your key.
+curl -s -X POST https://example.clavixid.com/token \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -H "DPoP: $PROOF" \
+  -d grant_type=authorization_code \
+  -d code=$CODE \
+  -d redirect_uri=https://app.example.com/auth/callback \
+  -d code_verifier=$CODE_VERIFIER
+```
+
+```ts fetch
+import { basicAuth, ISSUER, readJson } from "./reference-common";
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: "Bearer" | "DPoP";
+  expires_in: number;
+  scope?: string;
+  refresh_token?: string;
+  id_token?: string;
+}
+
+/** Posts a form to the token endpoint, with or without client authentication. */
+async function token(
+  form: Record<string, string>,
+  client?: { id: string; secret: string },
+): Promise<TokenResponse> {
+  const response = await fetch(`${ISSUER}/token`, {
+    method: "POST",
+    headers: client
+      ? { authorization: basicAuth(client.id, client.secret) }
+      : {},
+    body: new URLSearchParams(form),
+  });
+  return readJson<TokenResponse>(response);
+}
+
+const CLIENT = { id: "CLIENT_ID", secret: "CLIENT_SECRET" };
+
+export const exchangeCode = (code: string, verifier: string) =>
+  token(
+    {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: "https://app.example.com/auth/callback",
+      code_verifier: verifier,
+    },
+    CLIENT,
+  );
+
+export const refresh = (refreshToken: string) =>
+  token({ grant_type: "refresh_token", refresh_token: refreshToken }, CLIENT);
+
+export const machineToken = () =>
+  token(
+    {
+      grant_type: "client_credentials",
+      resource: "https://api.example.com",
+      scope: "reports:read",
+    },
+    CLIENT,
+  );
+
+export const deviceToken = (deviceCode: string) =>
+  token({
+    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+    device_code: deviceCode,
+    client_id: "living-room-tv",
+  });
+
+export const delegatedToken = (subjectToken: string) =>
+  token(
+    {
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      subject_token: subjectToken,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      resource: "https://api.example.com",
+    },
+    CLIENT,
+  );
+```
+
+</CodeGroup>
+
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
+## Response
+
+`200` with `Cache-Control: no-store` and `Pragma: no-cache`:
+
+```json
+{
+  "access_token": "...",
+  "token_type": "DPoP",
+  "expires_in": 900,
+  "refresh_token": "...",
+  "scope": "openid profile email offline_access",
+  "id_token": "..."
+}
+```
+
+<ParamTable
+  params={[
+    { name: "access_token", type: "string", description: "A signed JWT for the requested resource. Valid 15 minutes (`expires_in`: 900)." },
+    { name: "token_type", type: "string", description: "Bearer, or DPoP when the request carried a proof." },
+    { name: "expires_in", type: "integer", description: "Seconds the access token lives." },
+    { name: "scope", type: "string", description: "The scopes granted." },
+    { name: "refresh_token", type: "string", description: "Present when the client may refresh: the offline_access scope, or REFRESH_TOKEN on a device client. Lives 30 days, sliding, at most 90 days." },
+    { name: "id_token", type: "string", description: "Only when the grant carried the openid scope." },
+  ]}
+/>
+
+## Grants
+
+### authorization_code
+
+Exchanges the code of the [authorization response](/en/reference/authorize).
+
+<ParamTable
+  params={[
+    { name: "code", type: "string", required: true },
+    { name: "redirect_uri", type: "string", required: true, description: "The same value as in the authorization request." },
+    { name: "code_verifier", type: "string", required: true, description: "The PKCE verifier: 43 to 128 characters of A-Z a-z 0-9 - . _ ~." },
+    { name: "resource", type: "string", description: "When sent, the same as in the authorization request." },
+  ]}
+/>
+
+A code is used once. Presenting it a second time is `invalid_grant` and revokes the grant the first use created.
+
+### refresh_token
+
+<ParamTable
+  params={[
+    { name: "refresh_token", type: "string", required: true },
+    { name: "scope", type: "string", description: "A subset of the scopes already granted." },
+    { name: "resource", type: "string", description: "When sent, the same resource as the grant's." },
+  ]}
+/>
+
+Refresh tokens rotate: every answer brings a new one, and presenting an old one again is `invalid_grant` and revokes the whole grant. A refresh token bound to a DPoP key must be sent with a proof of that key.
+
+### client_credentials
+
+A confidential client with the grant, on a tenant and a resource that both opted in. See [Machine to machine](/en/guides/machine-to-machine).
+
+<ParamTable
+  params={[
+    { name: "resource", type: "string", required: true, description: "The API the token is for." },
+    { name: "scope", type: "string", description: "Scopes the client is allowed on the resource." },
+  ]}
+/>
+
+The answer has no `refresh_token` and no `id_token`.
+
+### urn:ietf:params:oauth:grant-type:device_code
+
+The poll of the [device flow](/en/guides/devices), after [`/device_authorization`](/en/reference/device-authorization).
+
+<ParamTable
+  params={[
+    { name: "device_code", type: "string", required: true },
+    { name: "client_id", type: "string", required: true, description: "A public client; a confidential one authenticates with Basic." },
+  ]}
+/>
+
+Poll no faster than the `interval` you were given, adding 5 seconds after each `slow_down`.
+
+### urn:ietf:params:oauth:grant-type:token-exchange
+
+A confidential client trades a token for one for another resource, as itself or on behalf of the user. See [Token exchange](/en/guides/token-exchange).
+
+<ParamTable
+  params={[
+    { name: "subject_token", type: "string", required: true },
+    { name: "subject_token_type", type: "string", required: true, description: "urn:ietf:params:oauth:token-type:access_token" },
+    { name: "resource", type: "string", description: "The API the new token is for." },
+    { name: "scope", type: "string", description: "Scopes asked for the new token." },
+  ]}
+/>
+
+The answer carries an `act` claim naming the acting client and `token_type: DPoP` when a proof was sent.
+
+## Errors
+
+A refusal is `400` JSON, `{ "error": "...", "error_description": "..." }`, except `invalid_client`: `401` with `WWW-Authenticate: Basic realm="oauth"`. `invalid_grant` always carries the same description, whatever the cause, so a caller learns nothing about which part failed. `use_dpop_nonce` carries a `DPoP-Nonce` header.
+
+| Code | Status | Cause |
+| --- | --- | --- |
+| `invalid_request` | 400 | `grant_type` or another required parameter is missing, a parameter is repeated, the body is JSON, another media type or over 16 KiB, or `client_id` differs from the Basic header's. |
+| `invalid_client` | 401 | Unknown client, wrong or missing secret, a `client_secret` in the body, or Basic sent by a public client. |
+| `invalid_grant` | 400 | The code, refresh token or device code is unknown, expired, revoked or already used, was issued to another client, or does not match the `redirect_uri`, `resource` or `code_verifier`. |
+| `unauthorized_client` | 400 | The client is not registered for that grant (`client_credentials` and `DEVICE_CODE` are opt-in), or a token exchange is not allowed for it. |
+| `unsupported_grant_type` | 400 | `grant_type` is not one of the five, or the tenant did not enable it. |
+| `invalid_scope` | 400 | A scope is not offered for the resource, or a refresh asks for more than was granted. |
+| `invalid_target` | 400 | `resource` is missing (client credentials), not one the tenant issues tokens for, or differs from the grant's. |
+| `invalid_dpop_proof` | 400 | The proof is missing where required, invalid, already used, or not from the key the grant is bound to. |
+| `use_dpop_nonce` | 400 | Send the proof again with the `DPoP-Nonce` value. |
+| `authorization_pending` | 400 | Device flow: the user has not decided yet. Keep polling. |
+| `slow_down` | 400 | Device flow: polled too fast. Add 5 seconds to the interval. |
+| `access_denied` | 400 | Device flow: the user refused. Token exchange: the policy refused it. |
+| `expired_token` | 400 | Device flow: the device code lived its 10 minutes. Ask for new codes. |
+| `temporarily_unavailable` | 503 | The server has no signing key available. Retry later. |
+
+## See also
+
+[Authorize](/en/reference/authorize), [refresh and revoke](/en/reference/revoke), [JWKS](/en/reference/jwks) to verify the tokens, and [the quickstart](/en/quickstart).

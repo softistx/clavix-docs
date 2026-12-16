@@ -1,0 +1,106 @@
+export const description =
+  "The authorization endpoint: where the browser goes to sign in. Parameters, the redirect with code and iss, and every refusal.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="GET" path="/authorize">
+  Authorization request. A browser navigation: no client authentication, the user signs in on this page.
+</ApiEndpoint>
+
+The browser is sent here, never your server. With [PAR](/en/reference/par) the address carries only `client_id` and the `request_uri` you pushed; the request itself stayed at Clavix, so any other parameter in the address is ignored. Without PAR you may send the parameters directly, unless the client or the tenant requires PAR, in which case the request is refused with `invalid_request`.
+
+## Request
+
+<CodeGroup>
+
+```bash curl
+# A browser navigation, not an API call: open this URL.
+https://example.clavixid.com/authorize?client_id=CLIENT_ID&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A...
+```
+
+```ts fetch
+import { ISSUER } from "./reference-common";
+
+/** The address to send the browser to after a PAR push. */
+export function authorizeUrl(clientId: string, requestUri: string): string {
+  const url = new URL(`${ISSUER}/authorize`);
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("request_uri", requestUri);
+  return url.toString();
+}
+
+/** Reads what the callback received: a code, or the refusal. */
+export function readCallback(callback: URL, expectedState: string): string {
+  if (callback.searchParams.get("iss") !== ISSUER) {
+    throw new Error("the response comes from another issuer");
+  }
+  if (callback.searchParams.get("state") !== expectedState) {
+    throw new Error("state does not match");
+  }
+  const error = callback.searchParams.get("error");
+  if (error !== null) {
+    throw new Error(
+      `${error}: ${callback.searchParams.get("error_description") ?? ""}`,
+    );
+  }
+  const code = callback.searchParams.get("code");
+  if (code === null) throw new Error("no code in the callback");
+  return code;
+}
+```
+
+</CodeGroup>
+
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
+Only `GET` is served. Any other method answers `404` with an empty body.
+
+<ParamTable
+  params={[
+    { name: "client_id", type: "string", required: true, description: "The client." },
+    { name: "request_uri", type: "string", description: "The reference returned by /par. When present, the other parameters come from the pushed request." },
+    { name: "response_type", type: "string", description: "code. Required without request_uri." },
+    { name: "redirect_uri", type: "string", description: "A registered redirect URI, matched exactly. Required without request_uri." },
+    { name: "scope", type: "string", description: "Space-separated scopes the resource offers. Required without request_uri." },
+    { name: "code_challenge", type: "string", description: "Base64url SHA-256 of the PKCE verifier. Required without request_uri." },
+    { name: "code_challenge_method", type: "string", description: "S256. Required without request_uri." },
+    { name: "state", type: "string", description: "Returned unchanged; at most 1024 characters." },
+    { name: "nonce", type: "string", description: "Copied into the ID token; at most 1024 characters." },
+    { name: "resource", type: "string", description: "The API the access token is for (RFC 8707); the tenant's default resource when absent." },
+    { name: "prompt", type: "string", description: "none, login, consent or select_account, space-separated." },
+    { name: "max_age", type: "integer", description: "Maximum age in seconds of the user's authentication." },
+    { name: "login_hint", type: "string", description: "A hint for the sign-in page." },
+    { name: "acr_values", type: "string", description: "Space-separated authentication context classes." },
+    { name: "dpop_jkt", type: "string", description: "Thumbprint of the DPoP key the code is bound to (43 base64url characters)." },
+  ]}
+/>
+
+## Response
+
+The user signs in on the tenant's pages, then the browser is redirected (`302`) to your `redirect_uri` with the answer in the query string:
+
+```text
+https://app.example.com/auth/callback?code=CODE&state=STATE&iss=https%3A%2F%2Fexample.clavixid.com
+```
+
+Check `iss` against the issuer you discovered (RFC 9207) and `state` against the one you sent, then exchange the `code` at [`/token`](/en/reference/token). The code is single use and short lived (60 seconds by default).
+
+## Errors
+
+Once the `redirect_uri` is known and registered, a refusal is a redirect to it with `error`, `error_description`, `state` and `iss` in the query string. Before that (unknown client, missing or unregistered `redirect_uri`, an unknown or spent `request_uri`) the browser is never redirected: the answer is `400` JSON or an error page, so a bad address cannot bounce a user to an attacker's site.
+
+| Code | Cause |
+| --- | --- |
+| `invalid_request` | `client_id` or `redirect_uri` is missing, `redirect_uri` is not registered, `code_challenge` is missing or `code_challenge_method` is not `S256`, `state` or `nonce` is over 1024 characters, `dpop_jkt` is not 43 base64url characters, `prompt` has an unknown value or `none` combined with another, or PAR is required and the request was not pushed. Not redirected when the redirect URI cannot be trusted. |
+| `invalid_request_uri` | The `request_uri` is unknown, expired or already used. Shown, not redirected. |
+| `invalid_client` | Unknown `client_id`. Shown, not redirected. |
+| `unauthorized_client` | The client is not registered for the authorization code grant. |
+| `unsupported_response_type` | `response_type` is not `code`. |
+| `invalid_scope` | No scope was asked, or one is not offered for the resource. |
+| `invalid_target` | `resource` is not one the tenant issues tokens for. |
+| `invalid_dpop_proof` | `dpop_jkt` does not match the key of the DPoP proof pushed with the request. |
+| `access_denied` | The user refused the request. |
+| `login_required`, `consent_required`, `interaction_required` | `prompt=none` was sent and the user would have to interact. |
+
+## See also
+
+[PAR](/en/reference/par), [token](/en/reference/token), and the [quickstart](/en/quickstart), which sends the browser here for you.
