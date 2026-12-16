@@ -23,11 +23,15 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
+      - name: Read @softistx through the org registry
+        # The org's read token (NPM_REGISTRY_TOKEN, never the publish one) is
+        # for npm.softistx.com, which proxies @softistx from npmjs. Local and
+        # Docker installs keep bunfig's npmjs scope.
+        run: sed -i 's#"@softistx" = { url = "https://registry.npmjs.org"#"@softistx" = { url = "https://npm.softistx.com/"#' bunfig.toml && grep -q 'npm.softistx.com' bunfig.toml
       - name: Install dependencies
-        # A read-only registry token (NPM_READ_TOKEN), never the publish token.
         run: bun install --frozen-lockfile
         env:
-          NPM_SOFTISTX_READ_TOKEN: ${{ secrets.NPM_READ_TOKEN }}
+          NPM_SOFTISTX_READ_TOKEN: ${{ secrets.NPM_REGISTRY_TOKEN }}
       - name: Verify
         # Biome, typecheck, content parity, private names, links, examples, tests, build, no source maps.
         run: bun run verify

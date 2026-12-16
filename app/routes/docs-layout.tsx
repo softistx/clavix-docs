@@ -52,6 +52,7 @@ export default function DocsLayout() {
       defaultLanguage={language}
       supportedLanguages={[...LANGUAGES]}
       // The URL owns the language: a never-written key keeps the provider off the visitor's own entry.
+      // Temporary, until softistx/material#7582 (no URL-owned language option yet).
       storageKey="docs-language-unused"
     >
       <Doc

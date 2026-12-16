@@ -100,12 +100,13 @@ export function seoMeta({
   description: string | undefined;
 }): MetaDescriptor[] {
   const translated = isTranslated(page, language);
-  // A stub page names the English page as its canonical and stays out of the index.
+  // A stub page is noindex only: no canonical, since noindex plus a canonical to another page sends mixed signals.
   const url = pageUrl(origin, page, translated ? language : DEFAULT_LANGUAGE);
   const image = `${origin}${OG_IMAGE_PATH}`;
   const meta: MetaDescriptor[] = [
-    { tagName: "link", rel: "canonical", href: url },
-    ...(translated ? [] : [{ name: "robots", content: "noindex" }]),
+    ...(translated
+      ? [{ tagName: "link", rel: "canonical", href: url }]
+      : [{ name: "robots", content: "noindex" }]),
     ...alternates(origin, page).map(({ hreflang, href }) => ({
       tagName: "link",
       rel: "alternate",
