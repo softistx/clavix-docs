@@ -63,7 +63,7 @@ export const resource = clavixResource({
 });
 ```
 
-```ts
+```ts schematic
 // Schematic: `alxia`, `health` and `resource` are your application's own.
 alxia()
   .plugin(health({ checks: { clavix: resource.ready } }))
@@ -76,7 +76,7 @@ Delete the janus session reads on `/graphql` and `/media`; keep the application'
 
 An application with GraphQL subscriptions (SSE or WebSocket) resolves the viewer of a stream with `resource.streamViewer(request)`, not with a verifier of its own:
 
-```ts
+```ts schematic
 context: async (serverContext) => ({
   viewer: await resource.streamViewer(serverContext.request),
 }),
@@ -152,7 +152,7 @@ await clavix.ready(); // a bad environment stops the boot, every variable named
 
 Three route files, one line each (`routes.ts` registers `auth/clavix`, `auth/clavix/callback` and `sign-out`):
 
-```ts
+```ts schematic
 // app/routes/auth.clavix.ts          export const { loader } = clavix.routes.start;
 // app/routes/auth.clavix.callback.ts export const { loader } = clavix.routes.callback;
 // app/routes/sign-out.ts             export const { action, loader } = clavix.routes.signOut;
@@ -168,7 +168,7 @@ const viewer = await clavix.viewer(request, viewerOf); // viewerOf(send): the ap
 
 An ended session throws `SessionExpired` from `sendOf`. A GraphQL client turns any error from `fetch` into a 503, so let it through as its `answer` (the redirect for a GET, a 401 otherwise), and rethrow that answer in loaders and actions:
 
-```ts
+```ts schematic
 import { isExpiredAnswer, SessionExpired } from "@softistx/alxia-react-router/clavix";
 
 // in the app's GraphQL client, around the call
