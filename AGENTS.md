@@ -16,7 +16,7 @@ repository's own.
   `bun scripts/hash-name.ts <name>`, never in plain text), with a host
   allowlist for URLs. `bun run check:private` tokenizes every tracked text
   file, hashes each word and fails on a hit or a foreign host, printing the
-  hash prefix and never the name. Published packages (`@softistx/...`) are public and
+  hash prefix and never the name. It scans every tracked or new non-binary file, whatever its extension; the binary share image (`public/og-default.png`) is checked by hand. Published packages (`@softistx/...`) are public and
   may be named.
 - No source map ships (`build.sourcemap: false`, `bun run check:no-maps`).
 - No token, no secret in a file or a log. The registry read token reaches the

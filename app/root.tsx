@@ -6,7 +6,11 @@ import {
   useNonce,
 } from "@softistx/alxia-react-router/document";
 import { HydrateLoading, NonceProvider } from "@softistx/material";
-import { DocEmpty, IconSpritesProvider } from "@softistx/material/components";
+import {
+  DocEmpty,
+  IconSpritesProvider,
+  LinkButton,
+} from "@softistx/material/components";
 import {
   NxgtThemeProvider,
   THEME_PRESETS,
@@ -24,7 +28,7 @@ import {
   useRouteLoaderData,
 } from "react-router";
 import { pageLanguage } from "~/site/language";
-import { languageOfPath } from "~/site/pages";
+import { HOME_ID, languageOfPath, pageById, pageHref } from "~/site/pages";
 import { siteUrl } from "~/site/seo";
 import { UI } from "~/site/titles";
 import type { Route } from "./+types/root";
@@ -93,13 +97,26 @@ export function HydrateFallback() {
 export function ErrorBoundary() {
   const error = useRouteError();
   const { pathname } = useLocation();
-  const t = UI[languageOfPath(pathname)];
-  const notFound = isRouteErrorResponse(error) && error.status === 404;
+  const language = languageOfPath(pathname);
+  const t = UI[language];
+  const status = isRouteErrorResponse(error) ? error.status : undefined;
+  const notFound = status === 404;
+  const home = pageById(HOME_ID);
   return (
     <main id="main" className="mx-auto max-w-2xl p-6">
+      <meta name="robots" content="noindex" />
       <DocEmpty
         title={notFound ? t.notFound : t.error}
-        description={notFound ? t.notFoundText : undefined}
+        description={
+          notFound ? t.notFoundText : status ? `HTTP ${status}` : undefined
+        }
+        action={
+          home ? (
+            <LinkButton to={pageHref(home, language)} variant="filled">
+              {t.home}
+            </LinkButton>
+          ) : undefined
+        }
       />
     </main>
   );

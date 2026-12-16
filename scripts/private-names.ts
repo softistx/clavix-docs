@@ -30,7 +30,6 @@ export const ALLOWED_HOSTS: readonly RegExp[] = [
   /^(?:[\w-]+\.)*(?:test|example|invalid|localhost)$/,
   /^registry\.npmjs\.org$/,
   /^(?:www\.)?npmjs\.com$/,
-  /^github\.com$/,
   /^claude\.(?:ai|com)$/,
   /^creativecommons\.org$/,
   /^fontawesome\.com$/,
@@ -39,3 +38,9 @@ export const ALLOWED_HOSTS: readonly RegExp[] = [
   /^schema\.org$/,
   /^(?:127\.0\.0\.1|0\.0\.0\.0)$/,
 ];
+
+/** GitHub is allowed for the owner's organisation only: `github.com/softistx/...`. */
+export const GITHUB_PATH = /^[/:]softistx(?:[/.]|$)/;
+
+/** Hashes that are allowed although a word matches them (a false positive), with the reason beside each. */
+export const ALLOWED_HASHES: readonly string[] = [];
