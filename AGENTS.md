@@ -26,9 +26,13 @@ repository's own.
   and handed to `createServer({ proxy })`.
 - No token, no secret in a file or a log. The registry read token reaches the
   install through `NPM_SOFTISTX_READ_TOKEN` (a BuildKit secret in the image).
-- `@softistx/material` and the `@softistx/alxia*` packages are restricted
+- `@softistx/material` and `@softistx/material-core` are the restricted
   packages, and depending on them from a public repository is deliberate: the
-  built site bundles them, and nothing of them is republished.
+  built site bundles them, and nothing of them is republished. The
+  `@softistx/alxia*` packages are public.
+- CI installs with a read-only registry token named `NPM_READ_TOKEN` (an
+  Actions secret, mapped to `NPM_SOFTISTX_READ_TOKEN`). It never uses the
+  publish token (`NPM_TOKEN`), which a pull request job must not see.
 
 ## Where things go
 
@@ -50,6 +54,14 @@ repository's own.
   hand-made component material ships; a gap is filed on nxgt-material.
 - `examples/` holds the TypeScript examples shown on pages, compiled against
   published packages only (`bun run check:examples`).
+- **Every `ts` fence of a page is compiled.** `scripts/check-fences.ts` (part
+  of `check:examples`) fails on a `ts` or `typescript` fence whose lines are
+  not a contiguous run of lines of some `examples/**/*.ts` file (indentation
+  and blank lines aside): write the example first, then paste it on the page.
+  Stand-ins for the reader's own parts (`declare const …`) go in the example
+  outside the pasted lines. A fence that is pseudo-code, not a program, carries
+  the meta word `schematic` (` ```ts schematic `) and says so in its comment.
+  `tsx`, `bash`, `json` and `graphql` fences are not checked.
 
 ## Rules of the stack
 
@@ -62,4 +74,5 @@ repository's own.
 ## Checks
 
 `bun run verify` is the green bar: Biome, typecheck, parity, private names,
-links, examples, tests, build, no source maps.
+links, examples (compiled, and every `ts` fence checked against them), tests,
+build, no source maps.
