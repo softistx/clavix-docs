@@ -1,0 +1,77 @@
+export const description =
+  "What Clavix does in production today, and the dated changes that matter to an integrating application, newest first.";
+export const updated = "2026-12-16";
+
+This page has two parts. [Production today](#production-today) is one living description that always matches what the tenants run. [Changes](#changes) lists what changed for an integrator, newest first, since 21 November 2026. A change that only touches the console or the operators' tools is not listed. Hosts such as `example.clavixid.com` are examples: `example` stands for your tenant's slug.
+
+## Production today
+
+- **One issuer per tenant**, at `https://<slug>.clavixid.com`, with the discovery documents at `/.well-known/openid-configuration` and `/.well-known/oauth-authorization-server`. Read endpoints from them, never from your code. See [Discovery](/en/reference/discovery).
+- **Authorization code flow with PKCE (S256 only)**, `response_type=code`, the response in the query string with `iss` (RFC 9207). New tenants require pushed authorization requests: push to [`/par`](/en/reference/par), then redirect with the `request_uri`.
+- **DPoP** (`ES256` and `EdDSA` proofs) binds access and refresh tokens to a key. A tenant or a client can require it, and the issuer answers the first request with `use_dpop_nonce`.
+- **Client authentication:** `client_secret_basic` for a confidential client, `client_id` in the body for a public one. A `client_secret` in the body is refused.
+- **Grants:** the authorization code, `refresh_token`, the device code and token exchange, and `client_credentials` on a tenant that enables it. The device code, token exchange and client credentials are opt-in per client.
+- **Tokens:** access tokens are `at+jwt`, signed with `ES256`, valid 15 minutes, with `aud` set to the resource's `uri`. Refresh tokens live 30 days, sliding, at most 90. Authorization codes and `request_uri` values work once and live 60 seconds by default. Keys are at `/jwks.json`.
+- **Claims:** `scope`, `roles` and, on a resource with `enforceRbac`, `permissions`. User attributes and standard profile claims are available in the ID token and at [`/userinfo`](/en/reference/userinfo).
+- **Sign-out:** [RP-initiated logout](/en/reference/end-session) and back-channel logout tokens with a `sid`, plus [revocation](/en/reference/revoke).
+- **Sign-in methods** a tenant can enable: password, magic link, passkeys, social and enterprise providers, with a second factor (a new tenant requires one).
+- **Webhooks** for user events, including `user.disabled`, `user.enabled` and `user.profileUpdated`.
+- **MCP:** agents can register and sign in where a tenant allows it, and a resource can publish its [protected resource metadata](/en/reference/protected-resource).
+
+## Changes
+
+### 10 December 2026
+
+- **The consent screen is skipped when an active grant already covers the request.** A returning user whose earlier consent includes every requested scope and resource goes straight back to your application. Ask for more, and the screen appears again.
+
+### 9 December 2026
+
+- **New tenants require a second factor by default.** Users of a tenant created from now on enrol a second factor (an authenticator app or a passkey) at sign-in. Tenants created earlier are not changed by this.
+
+### 6 December 2026
+
+- **Profile changes are announced.** A `user.profileUpdated` webhook event fires when a user's profile changes, and the tenant user carries a `picture`.
+- **Machine clients read the profile claims** of a user, as the user's own tokens do.
+- **A social sign-in fills the new user's profile** with the provider's name and picture.
+
+### 3 December 2026
+
+- **A read-only machine scope.** A machine client can hold `clavix:users.read` alone, and read a user by id or address through the machine API. See [Machine to machine](/en/guides/machine-to-machine).
+- **Password hashes in argon2id and bcrypt are imported**, and rewritten to the tenant's own at the user's first sign-in. See [Migrate from janus](/en/guides/migrate-from-janus).
+- **A browser sent to `/end-session` gets an error page**, not raw JSON, when the request is refused. An API caller that does not ask for HTML still reads the `400` JSON with its `error_reason`.
+
+### 2 December 2026
+
+- **The identity scopes and `offline_access` are offered next to any resource.** `scope=openid offline_access invoices:read` with `resource=https://api.example.com` was refused before; it now works.
+
+### 1 December 2026
+
+- **Password sign-in.** A tenant can turn on `PASSWORD`: sign in by e-mail and password, a reset by mailed link, and a password chosen when an invitation is accepted. The hosted sign-in methods expose the minimum length. See [Password sign-in](/en/guides/password).
+- **Moving users into Clavix keeps your ids.** `importUsers` keeps the application's user ids and an optional password hash, so records need no re-keying. See [Migrate from janus](/en/guides/migrate-from-janus).
+- **Back-channel logout.** ID tokens and logout tokens carry a `sid`. A client that registers a back-channel logout URI receives a logout token when a session ends, whether by a sign-out or an end-session request, and ending one session leaves the user's other sessions alone. See [Sign out](/en/guides/sign-out).
+- **User webhooks** `user.disabled` and `user.enabled`.
+- **The `clavix:users` machine scope is bound to the tenant** of the client that holds it.
+
+### 29 November 2026
+
+- **RP-initiated logout.** Discovery announces `end_session_endpoint`. Send the browser there with `id_token_hint`, `client_id`, a registered `post_logout_redirect_uri` and `state`. Clients register up to 10 post-logout URIs. See [Sign out](/en/guides/sign-out) and [End session](/en/reference/end-session).
+- **Moving an application's users.** `importUsers` loads up to 500 users per call, all or nothing, and returns the mapping from your id to the Clavix `sub`.
+
+### 28 November 2026
+
+- **Roles hold permissions.** A resource's scopes are its permissions. With `enforceRbac` on, its access tokens carry a `permissions` claim: the scopes the user's roles grant. With it off, tokens are unchanged. See [Protect your API](/en/guides/protect-your-api).
+- **A profile picture** per user, served by the tenant and removable by an administrator.
+
+### 27 November 2026
+
+- **User attributes.** A tenant defines attributes, users and roles hold values, and attribute claims are available in tokens, the ID token and `/userinfo`, and announced in discovery (`claims_supported`).
+
+### 22 November 2026
+
+- **Standard profile fields and locks.** Names and other standard profile claims are fields of the user, and an administrator can lock a field so the user cannot change it. Users edit their own profile and change their e-mail address (with proof) on the hosted pages.
+- **Translated texts are a list of locales** (breaking for a console client). Scope descriptions and detail type texts are lists of `{ locale, text }` in any BCP 47 language, and the consent screen picks the viewer's `Accept-Language`, then its base language, then the first stored translation.
+- **The hosted sign-in methods expose the tenant's sign-up mode.**
+
+### Before 21 November 2026
+
+These were already in place for the first tenants: the authorization code flow with PKCE, pushed authorization requests, DPoP, `client_credentials`, the device code, token exchange, refresh tokens, revocation and the discovery documents.

@@ -197,9 +197,16 @@ export const PAGES: readonly PageDef[] = [
     id: "troubleshooting",
     slug: "troubleshooting",
     group: "more",
-    ready: false,
+    ready: true,
+    untranslated: ["fr"],
   },
-  { id: "changelog", slug: "changelog", group: "more", ready: false },
+  {
+    id: "changelog",
+    slug: "changelog",
+    group: "more",
+    ready: true,
+    untranslated: ["fr"],
+  },
 ];
 
 export const HOME_ID = "overview";

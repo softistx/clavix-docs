@@ -1,0 +1,302 @@
+export const description =
+  "Fix the errors an integrating developer meets with Clavix: DPoP, PAR, client authentication, grants, scopes, prompts, logout and token verification, each with its cause and a fix.";
+export const updated = "2026-12-16";
+
+Each entry is headed by the error code or message you will see, says when it happens and why, and ends with the fix. Hosts such as `example.clavixid.com` and `app.example.com` are examples: `example` stands for your tenant's slug.
+
+Every OAuth endpoint answers a refusal as JSON, `{ "error": "...", "error_description": "..." }`, with status `400`, except `invalid_client` (`401`). Read `error` first, then `error_description`. The full lists are in the [token](/en/reference/token), [PAR](/en/reference/par) and [authorize](/en/reference/authorize) references.
+
+## Requests to the issuer
+
+### `use_dpop_nonce`
+
+**When:** the first request of a session answers `400` at `/token` or `/par`, or `401` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` at a resource, with a `DPoP-Nonce` response header.
+
+**Why:** the issuer asks for a server-chosen nonce in the proof, to bound the proof's lifetime. It is expected, not a fault. The request was not processed: a code or refresh token is not spent by it.
+
+**Fix:** sign a new proof (a new `jti`) with the header's value as `nonce` and send the request once more. A client that does not retry never gets a token. See [Sign in from your server](/en/guides/server-sign-in) and [Token](/en/reference/token#errors).
+
+```http
+HTTP/1.1 400 Bad Request
+DPoP-Nonce: eyJ...
+
+{ "error": "use_dpop_nonce" }
+```
+
+### `invalid_dpop_proof`
+
+**When:** `/token`, `/par`, `/userinfo` or your own resource refuses a request carrying a `DPoP` header (or none, where proofs are required).
+
+**Why:** one of these, in the order to check them:
+
+- the proof is missing, and the tenant or the client requires DPoP-bound tokens;
+- `htu` is not the public URL of the endpoint (for example `https://example.clavixid.com/token`, the issuer's address, never the address behind a proxy), or `htm` is not the request's method;
+- the proof was already used: a proof is single-use, the retry after `use_dpop_nonce` included;
+- the algorithm is not `ES256` or `EdDSA`;
+- at a resource, `ath` is not the SHA-256 of the access token, or the proof's key is not the one the token is bound to;
+- on a refresh, the proof comes from another key than the one the sign-in used (a refresh token is bound to that key);
+- at `/par` or `/authorize`, `dpop_jkt` does not match the proof's key.
+
+**Fix:** sign a fresh proof for each request, with the exact method and URL, and keep the sign-in's key pair for the whole session.
+
+```text
+htm = POST
+htu = https://example.clavixid.com/token
+jti = <new random value for every request>
+nonce = <the last DPoP-Nonce header>
+```
+
+See [Token](/en/reference/token#errors), [PAR](/en/reference/par#errors) and [UserInfo](/en/reference/userinfo#errors).
+
+### `invalid_token` with `WWW-Authenticate: DPoP` at `/userinfo` or your API
+
+**When:** a call with an access token is answered `401`.
+
+**Why:** a DPoP-bound token was sent as `Bearer`, or an unbound one as `DPoP`, or the token is expired, revoked or issued for another resource.
+
+**Fix:** send `Authorization: DPoP <token>` with a proof whose `ath` is the token's hash, or refresh the token. See [UserInfo](/en/reference/userinfo#errors) and [Protect your API](/en/guides/protect-your-api).
+
+### `invalid_request` on PAR: a `client_secret` in the body
+
+**When:** `POST /par` or `POST /token` answers `invalid_request` or `invalid_client` for a confidential client that sent its secret as a form field.
+
+**Why:** the issuer accepts `client_secret_basic` only. A `client_secret` parameter in the body is refused outright, and a request that repeats a parameter or sends JSON is refused with `invalid_request`.
+
+**Fix:** authenticate with an `Authorization: Basic` header, send the body as `application/x-www-form-urlencoded`, and send each parameter once. A public client sends only `client_id` in the body.
+
+```bash
+curl -s -X POST https://example.clavixid.com/par \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d response_type=code \
+  -d redirect_uri=https://app.example.com/callback \
+  -d scope="openid offline_access" \
+  -d code_challenge=$CHALLENGE \
+  -d code_challenge_method=S256
+```
+
+The id and the secret are form-urlencoded before the Base64 step. See [PAR](/en/reference/par#authentication).
+
+### `invalid_request`: `pushed authorization request required`
+
+**When:** `/authorize` redirects to your `redirect_uri` with `error=invalid_request` and a description that says to push the request first.
+
+**Why:** the tenant or the client requires pushed authorization requests, and `/authorize` was called with the parameters in the query string. New tenants require it.
+
+**Fix:** push the request to [`/par`](/en/reference/par), then send the browser to `/authorize?client_id=...&request_uri=...`, and nothing else.
+
+### `invalid_request_uri` (expired or reused `request_uri`)
+
+**When:** `/authorize` shows an error page or answers `400` for a `request_uri`.
+
+**Why:** a `request_uri` works once and lives 60 seconds by default. A page reload, a back button or a slow user spends or outlives it. Nothing redirects the browser, so a bad address cannot bounce a user elsewhere.
+
+**Fix:** push a new request and start the redirect again. Do it per sign-in attempt, never ahead of time. See [Authorize](/en/reference/authorize#errors).
+
+### `invalid_request`: `client_id is required with request_uri`
+
+**When:** `/authorize?request_uri=...` is refused.
+
+**Why:** the reference needs the `client_id` of the client that pushed it.
+
+**Fix:** add `client_id` to the authorization URL. `request_uri` must not be sent to `/par` either: push the parameters themselves.
+
+### `invalid_client`
+
+**When:** `/token`, `/par`, `/revoke` or `/device_authorization` answers `401` with `WWW-Authenticate: Basic realm="oauth"`.
+
+**Why:** the client id is unknown for this tenant, the secret is wrong or missing, the secret was sent in the body, a public client sent a Basic header, or `client_id` in the body differs from the Basic header's. A tenant has its own clients: an id from another tenant is unknown.
+
+**Fix:** check the issuer you call, send `Authorization: Basic base64(urlencode(id):urlencode(secret))` for a confidential client, and for a public client send `client_id` in the body and no header. See [Token](/en/reference/token#authentication).
+
+### `unauthorized_client`
+
+**When:** `/par`, `/authorize`, `/token` or `/device_authorization` refuses the client for a grant.
+
+**Why:** the client is not registered for the grant it uses. `client_credentials` and the device code are opt-in, a token exchange needs a confidential client with rules, and the code flow needs the authorization code grant.
+
+**Fix:** register the grant on the client (see [Machine to machine](/en/guides/machine-to-machine), [Devices](/en/guides/devices) and [Token exchange](/en/guides/token-exchange)) and retry.
+
+## Grants and tokens
+
+### `invalid_grant` at `/token`
+
+**When:** the code exchange, a refresh, a device poll or a token exchange answers `400 invalid_grant`.
+
+**Why:** the description is always the same, so a caller learns nothing about which check failed. The causes are:
+
+- the authorization code was used already (a code works once, 60 seconds by default), so a double submit or a retry after a timeout fails the second time;
+- the `code_verifier` does not hash to the `code_challenge` of the request (PKCE mismatch): the verifier was not kept for this attempt, or two sign-ins overlapped in one cookie;
+- `redirect_uri` is not exactly the one of the authorization request;
+- `resource` differs from the one the grant was issued for;
+- the code or the refresh token was issued to another client, or is expired or revoked (a refresh token lives 30 days, sliding, 90 at most, and ends with a sign-out or a revocation).
+
+**Fix:** keep one `code_verifier` and one `redirect_uri` per sign-in attempt, exchange the code once, send the same `resource`, and on a refused refresh send the user through sign-in again.
+
+```bash
+curl -s -X POST https://example.clavixid.com/token \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=authorization_code \
+  -d code=$CODE \
+  -d redirect_uri=https://app.example.com/callback \
+  -d code_verifier=$VERIFIER \
+  -d resource=https://api.example.com
+```
+
+See [Token](/en/reference/token#errors).
+
+### `invalid_scope`
+
+**When:** `/par`, `/authorize`, `/token` or `/device_authorization` answers `invalid_scope`.
+
+**Why:** no scope was asked, a scope is not offered for the `resource` (a resource offers its own scopes plus `openid`, `profile`, `email`, `phone`, `address` and `offline_access`), a scope belongs to another API or is misspelt, or a refresh asks for more than was granted. A `client_credentials` request also fails when the client holds none of the scopes it asked.
+
+**Fix:** ask only scopes of that resource plus the identity scopes, and on a refresh ask the same or fewer.
+
+```text
+scope=openid profile email offline_access invoices:read
+resource=https://api.example.com
+```
+
+### `invalid_target`
+
+**When:** `/par`, `/authorize`, `/token` or `/device_authorization` answers `invalid_target`.
+
+**Why:** `resource` is missing (client credentials need it), is not a resource of the tenant, is not spelled as registered, or differs from the grant's on a refresh.
+
+**Fix:** send the resource's `uri` exactly as registered in Clavix, the same value at `/par`, the code exchange and every refresh. It becomes the `aud` of the access token.
+
+### `login_required`, `consent_required`, `interaction_required`
+
+**When:** `/authorize` redirects to your `redirect_uri` with one of these codes.
+
+**Why:** you sent `prompt=none`, and the user has no session, has not consented to this request, or would have to interact (a second factor, for instance). With `prompt=none` the issuer never shows a page.
+
+**Fix:** retry without `prompt=none`, in a top-level navigation, so the user can sign in or consent. Use `prompt=none` only for a silent check where failing is fine. See [Authorize](/en/reference/authorize#errors).
+
+### `access_denied`
+
+**When:** a redirect from `/authorize` carries `error=access_denied`, or `/token` answers it in a device flow or a token exchange.
+
+**Why:** the user refused the request on the consent screen, or declined on the device's page. For a token exchange, the client's rules do not allow it: the `resource` is not among its targets, or the subject token's client is not an accepted source.
+
+**Fix:** treat a refusal as a normal outcome and show a way to try again. For a token exchange, fix the client's rules (see [Token exchange](/en/guides/token-exchange)).
+
+### `expired_token`, `authorization_pending`, `slow_down` (device flow)
+
+**When:** polling `/token` with a device code.
+
+**Why:** `authorization_pending` means the user has not decided yet. `slow_down` means you polled before `interval` elapsed. `expired_token` means the code lived its 10 minutes without a decision.
+
+**Fix:** keep polling at `interval` seconds, add 5 seconds after each `slow_down`, and ask for new codes after `expired_token`. See [Devices](/en/guides/devices).
+
+### `temporarily_unavailable` (503)
+
+**When:** `/token` answers `503`.
+
+**Why:** the tenant has no signing key available right now. It is not your request.
+
+**Fix:** retry after a short delay.
+
+## Redirects and sign-out
+
+### `redirect_uri` is not registered
+
+**When:** `/par` answers `invalid_request`, or `/authorize` shows an error page instead of redirecting.
+
+**Why:** redirect URIs are matched exactly: scheme, host, port, path, query and a trailing slash. `https://app.example.com/callback` and `https://app.example.com/callback/` are two URIs. Registered URIs must be HTTPS, with no fragment (`http` is allowed on a loopback address).
+
+**Fix:** register the URI you send, character for character, then send it unchanged. An unregistered URI never gets the user redirected to it.
+
+### `post_logout_redirect_uri is not registered for this client`
+
+**When:** `/end-session` answers `400 invalid_request` with `"error_reason": "redirect_not_registered"`, and nothing ends.
+
+**Why:** the URI is not in the client's post-logout list (matched exactly), or no client could be told: no `client_id`, and no `id_token_hint`, or a hint with several audiences. A browser that asks for HTML is redirected (303) to an error page on the issuer's host instead of getting this JSON.
+
+**Fix:** register the URI on the client and send `client_id` and `id_token_hint`. Keep `state` short, an opaque key into your own storage: a `state` that does not fit the logout cookie is refused with `invalid_request`. A parameter sent twice, or a body that is not form-urlencoded or over 16 KiB, is refused too. See [End session](/en/reference/end-session#errors) and [Sign out](/en/guides/sign-out).
+
+### The user lands on the issuer's logout page instead of being signed out
+
+**When:** `/end-session` answers a `302` to a confirmation page and the session is still there.
+
+**Why:** the request has no `id_token_hint`, or the hint is not an ID token of this tenant for this client (an access token, another client's token, a token signed by a retired key). Nothing ends until the user confirms.
+
+**Fix:** send the ID token the tenant issued, with the matching `client_id`. The user can also confirm on the page.
+
+## Verifying tokens on your API
+
+### `unexpected "aud" claim value`
+
+**When:** your resource server refuses a token with `401`.
+
+**Why:** the token was issued for another resource. The `aud` of a Clavix access token is the resource's `uri`, in its canonical spelling.
+
+**Fix:** have the client request the resource with `resource=<uri>` as registered, and verify with `audience: <that same uri>`.
+
+```ts
+await jwtVerify(token, keys, {
+  issuer: "https://example.clavixid.com",
+  audience: "https://api.example.com",
+  typ: "at+jwt",
+  clockTolerance: 5,
+});
+```
+
+### `unexpected "iss" claim value`
+
+**When:** the same refusal, on the issuer.
+
+**Why:** the token comes from another tenant (each tenant is its own issuer), or your `issuer` has a trailing slash or another spelling than the `issuer` of the discovery document.
+
+**Fix:** use the `issuer` of `<issuer>/.well-known/openid-configuration` exactly as it is. See [Discovery](/en/reference/discovery).
+
+### `"exp" claim timestamp check failed` (clock skew)
+
+**When:** a token that was fine a moment ago is refused.
+
+**Why:** the access token lives 15 minutes and has expired, or your server's clock differs from the issuer's.
+
+**Fix:** refresh the token on the client, keep your servers on NTP, and allow a few seconds with `clockTolerance`. A wide tolerance only hides a bad clock.
+
+### `unexpected "typ" JWT header value`
+
+**When:** verification refuses the token's type.
+
+**Why:** the token is an ID token, not an access token. Access tokens have `typ: at+jwt`.
+
+**Fix:** send the access token to your API. An ID token is for your own sign-in code only.
+
+### `no applicable key found in the JSON Web Key Set`
+
+**When:** verification cannot find the key of the token's `kid`.
+
+**Why:** the token comes from another issuer, or you fetched the keys from the wrong address. The keys are only at `/jwks.json`: `/.well-known/jwks.json` answers `404`.
+
+**Fix:** take `jwks_uri` from the discovery document. A key rotation needs nothing from you if you refetch on an unknown `kid`, which `createRemoteJWKSet` does. See [JWKS](/en/reference/jwks).
+
+### A `404` with an empty body
+
+**When:** a call to an issuer endpoint answers `404`, or a `jwks_uri` or `request_uri` fetch fails with no OAuth error.
+
+**Why:** the endpoints answer a method they do not support, or an unknown path, with `404` and no body. `/par`, `/token`, `/revoke` and `/device_authorization` are `POST`; `/authorize`, `/jwks.json` and the discovery documents are `GET`; a `GET` on `/par` is a `404`. A tenant that does not exist has no endpoints at all.
+
+**Fix:** check the method and the exact path in the discovery document, and the tenant in the host name. See [Discovery](/en/reference/discovery#errors).
+
+### A `503` instead of a `401` when the JWKS cannot be fetched
+
+**When:** your resource server cannot reach the issuer's keys (a timeout, a non-200, a network error).
+
+**Why:** the token is not at fault, so a `401` would send a good client to sign in again for nothing.
+
+**Fix:** answer `503` with `Retry-After`, keep verifying with the cached keys while they last, and retry the fetch. See [Protect your API](/en/guides/protect-your-api).
+
+### A `403` with the permission in `scope` but not in `permissions`
+
+**When:** your API refuses a call although the token's `scope` holds the scope.
+
+**Why:** the resource has `enforceRbac` on, and none of the user's roles grants that permission, so it is not in the `permissions` claim.
+
+**Fix:** grant the permission to one of the user's roles, then let the token be reissued: roles are recomputed at each refresh, and a token already issued keeps its claims for up to 15 minutes. See [Protect your API](/en/guides/protect-your-api).
+
+> [!NOTE]
+> `example.clavixid.com`, `api.example.com` and `app.example.com` are examples. Use your own tenant's issuer, your resource's `uri` and your client's registered URIs.
