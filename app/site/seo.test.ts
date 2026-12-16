@@ -27,3 +27,10 @@ test("robots links the sitemap", () => {
     "Sitemap: https://d.test/sitemap.xml",
   );
 });
+
+test("production refuses to start without SITE_URL", () => {
+  expect(() => siteUrl({ NODE_ENV: "production" })).toThrow("SITE_URL");
+  expect(siteUrl({ NODE_ENV: "production", SITE_URL: "https://a.test" })).toBe(
+    "https://a.test",
+  );
+});

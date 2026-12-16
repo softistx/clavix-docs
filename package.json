@@ -17,8 +17,9 @@
     "check:links": "bun scripts/check-links.ts",
     "check:examples": "bun check -p examples/tsconfig.json",
     "test": "bun test ./app/ ./scripts/",
-    "verify": "bun run check:ci && bun run typecheck && bun run check:parity && bun run check:private && bun run check:links && bun run check:examples && bun run test && bun run build && bun run check:no-maps",
-    "check:no-maps": "bun scripts/check-no-maps.ts"
+    "verify": "bun run check:ci && bun run typecheck && bun run check:parity && bun run check:private && bun run check:links && bun run check:examples && bun run test && bun run build && bun run check:no-maps && bun run smoke",
+    "check:no-maps": "bun scripts/check-no-maps.ts",
+    "smoke": "bun scripts/smoke.ts"
   },
   "dependencies": {
     "@softistx/alxia": "^0.29.2",

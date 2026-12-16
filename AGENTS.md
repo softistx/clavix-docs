@@ -19,6 +19,11 @@ repository's own.
   hash prefix and never the name. It scans every tracked or new non-binary file, whatever its extension; the binary share image (`public/og-default.png`) is checked by hand. Published packages (`@softistx/...`) are public and
   may be named.
 - No source map ships (`build.sourcemap: false`, `bun run check:no-maps`).
+- `bun run smoke` starts the production build and checks that it refuses to
+  start without `SITE_URL`, then that `/en`, `/fr`, a page, the 404 page and
+  the sitemap answer.
+- `TRUST_PROXY` (a hop count or CIDR ranges) is read by `app/proxy.server.ts`
+  and handed to `createServer({ proxy })`.
 - No token, no secret in a file or a log. The registry read token reaches the
   install through `NPM_SOFTISTX_READ_TOKEN` (a BuildKit secret in the image).
 - `@softistx/material` and the `@softistx/alxia*` packages are restricted

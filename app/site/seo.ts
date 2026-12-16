@@ -20,7 +20,13 @@ export function siteUrl(
   env: Record<string, string | undefined> = process.env,
 ): string {
   const raw = env.SITE_URL?.trim();
-  if (!raw) return DEFAULT_SITE_URL;
+  if (!raw) {
+    // A production server must say its own address: no silent canonical.
+    if (env.NODE_ENV === "production") {
+      throw new Error("SITE_URL is required in production");
+    }
+    return DEFAULT_SITE_URL;
+  }
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" && url.protocol !== "http:") {

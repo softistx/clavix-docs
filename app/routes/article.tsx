@@ -3,6 +3,7 @@ import {
   DocPage,
   docMdxComponents,
   ResponsiveGrid,
+  Typography,
 } from "@softistx/material/components";
 import { Link, useLocation } from "react-router";
 import { pageModule } from "~/site/content";
@@ -63,12 +64,10 @@ export default function Article() {
           </ResponsiveGrid>
         </nav>
       ) : null}
-      {isHome ? (
-        // Material's Doc has no footer slot yet: the icon licence credit sits here.
-        <p className="mt-12 text-sm text-muted-foreground">
-          {UI[language].credits}
-        </p>
-      ) : null}
+      {/* Temporary, until material#7569: Doc has no footer slot, so the icon licence credit ends every page. */}
+      <Typography as="p" variant="body-sm" tone="muted" className="mt-12">
+        {UI[language].credits}
+      </Typography>
     </DocPage>
   );
 }

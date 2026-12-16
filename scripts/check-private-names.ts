@@ -11,8 +11,6 @@ import {
 const ROOT = join(import.meta.dir, "..");
 // The list file holds hashes and generic words only; the lockfile holds integrity hashes.
 const SKIP_FILES = new Set(["bun.lock", "scripts/private-names.ts"]);
-// The guard's own test has to write the forms it must catch (with a made-up name).
-const SKIP_HOST_FILES = new Set(["scripts/private-names.test.ts"]);
 // A token longer than this is a hash or a blob, not a word: no substring scan.
 const MAX_SCANNED = 40;
 const MIN_SUBSTRING = 4;
@@ -89,13 +87,20 @@ export function findPrivateNames(
 }
 
 /** Every `host` and what follows it, in the URL-like forms of a text. */
-function urlLike(text: string): { host: string; rest: string }[] {
+function urlLike(source: string): { host: string; rest: string }[] {
+  // A JSON-escaped URL (slashes written with a backslash) reads like the plain form.
+  const text = source.replaceAll("\\/", "/");
   const out: { host: string; rest: string }[] = [];
   const push = (host: string | undefined, rest: string | undefined) => {
-    if (!host) return;
-    const h = host.toLowerCase().replace(/\.$/, "");
-    if (FILE_EXTENSION.test(h)) return;
-    out.push({ host: h, rest: rest ?? "" });
+    if (host && !/^\$\{[^}]*\}$/.test(host))
+      out.push({
+        host: host.toLowerCase().replace(/\.$/, ""),
+        rest: rest ?? "",
+      });
+  };
+  // A bare host (no scheme) is told from a file name by its extension: only here.
+  const pushBare = (host: string | undefined, rest: string | undefined) => {
+    if (host && !FILE_EXTENSION.test(host)) push(host, rest);
   };
   // any scheme followed by two slashes and a host, and the protocol-relative form (a dot is required there)
   for (const m of text.matchAll(
@@ -110,15 +115,46 @@ function urlLike(text: string): { host: string; rest: string }[] {
     /\b[\w.-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+):(?!\/\/)([^\s"'`<>]*)/gi,
   ))
     push(m[1], `:${m[2]}`);
-  // markdown links `](host/path)` and attributes href=, src=, action=, poster= with a bare host
+  const BARE = "([a-z0-9-]+(?:\\.[a-z0-9-]+)+)";
+  // markdown links `](host/path)`
   for (const m of text.matchAll(
-    /\]\(\s*<?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?=[/):?#\s>])([^\s)>]*)/gi,
+    new RegExp(`\\]\\(\\s*<?${BARE}(?=[/):?#\\s>])([^\\s)>]*)`, "gi"),
   ))
-    push(m[1], m[2]);
+    pushBare(m[1], m[2]);
+  // markdown reference definitions `[id]: host/path`
   for (const m of text.matchAll(
-    /\b(?:href|src|action|poster|srcset)\s*=\s*\{?\s*["'`]([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?=[/"'`?#\s])([^"'`\s]*)/gi,
+    new RegExp(
+      `^\\s{0,3}\\[[^\\]\\n]+\\]:\\s*<?${BARE}(?=[/?#\\s>]|$)([^\\s>]*)`,
+      "gim",
+    ),
   ))
-    push(m[1], m[2]);
+    pushBare(m[1], m[2]);
+  // quoted attributes (JSX braces allowed) and unquoted ones in markup
+  for (const m of text.matchAll(
+    new RegExp(
+      `\\b(?:href|src|action|poster)\\s*=\\s*\\{?\\s*["'\`]${BARE}(?=[/"'\`?#\\s])([^"'\`\\s]*)`,
+      "gi",
+    ),
+  ))
+    pushBare(m[1], m[2]);
+  for (const m of text.matchAll(
+    new RegExp(
+      `(?<=\\s)(?:href|src|action|poster)=${BARE}(?=[/?#\\s>]|$)([^\\s>]*)`,
+      "gim",
+    ),
+  ))
+    pushBare(m[1], m[2]);
+  // srcset: every comma-separated candidate, quoted or not
+  for (const m of text.matchAll(
+    /\bsrcset\s*=\s*\{?\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`|([^\s>"']+))/gi,
+  )) {
+    const value = m[1] ?? m[2] ?? m[3] ?? m[4] ?? "";
+    for (const candidate of value.split(",")) {
+      const url = candidate.trim().split(/\s+/)[0] ?? "";
+      const bare = url.match(new RegExp(`^${BARE}(?=[/?#]|$)(.*)$`, "i"));
+      if (bare) pushBare(bare[1], bare[2]);
+    }
+  }
   return out;
 }
 
@@ -167,9 +203,7 @@ if (import.meta.main) {
     const names = findPrivateNames(text).map(
       (n) => `private word (${hashName(n).slice(0, 8)})`,
     );
-    const hosts = SKIP_HOST_FILES.has(rel)
-      ? []
-      : findForeignHosts(text).map((h) => `host ${h}`);
+    const hosts = findForeignHosts(text).map((h) => `host ${h}`);
     if (names.length || hosts.length)
       found.push(`${rel}: ${[...names, ...hosts].join(", ")}`);
   }

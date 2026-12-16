@@ -42,6 +42,9 @@ test("the shipped list holds no plain private name", () => {
 });
 
 const BAD = `evil.${"dev"}`;
+// A real top-level domain that is also a file extension: never skipped after a scheme.
+const MD = `evil.${"md"}`;
+const SH = `evil.${"sh"}`;
 test.each([
   [`//${BAD}/x`],
   [`wss://${BAD}`],
@@ -50,8 +53,28 @@ test.each([
   [`[a](${BAD}/x)`],
   [`<a href="//${BAD}">`],
   [`<img src="${BAD}/a.png">`],
+  [`[a]: ${BAD}/x`],
+  [`<a href=${BAD}/x>`],
+  [`<img srcset="a.png 1x, ${BAD}/b.png 2x">`],
+  [`<img srcset="${BAD}/a.png 1x, b.png 2x">`],
+  [`{"url":"https:\\/\\/${BAD}\\/x"}`],
 ])("a foreign host in %s is reported", (text) => {
   expect(findForeignHosts(text)).toEqual([BAD]);
+});
+
+test("a file-extension TLD is reported after a scheme, never skipped", () => {
+  expect(findForeignHosts(`https://${MD}/x`)).toEqual([MD]);
+  expect(findForeignHosts(`https://${SH}/x`)).toEqual([SH]);
+  expect(findForeignHosts(`//${MD}/x`)).toEqual([MD]);
+  expect(findForeignHosts(`git@${SH}:a/b.git`)).toEqual([SH]);
+});
+
+test("a bare file name in a link or attribute is not a host", () => {
+  expect(
+    findForeignHosts(
+      '[a](notes.md) [b]: guide.mdx <a href=page.html> <img src="a.png" srcset="a.png 1x, b.png 2x">',
+    ),
+  ).toEqual([]);
 });
 
 test("allowed forms are not reported", () => {
@@ -64,9 +87,8 @@ test("allowed forms are not reported", () => {
     [],
   );
   expect(findForeignHosts("git@github.com:softistx/x.git")).toEqual([]);
-  expect(findForeignHosts("https://github.com/someone/x")).toEqual([
-    "github.com",
-  ]);
+  const gh = `github.${"com"}`;
+  expect(findForeignHosts(`https://${gh}/someone/x`)).toEqual([gh]);
 });
 
 test("a URL host is allowed or reported", () => {
