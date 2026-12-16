@@ -51,6 +51,12 @@ const mismatch = (payload: JWTPayload, claim: string) =>
     "check_failed",
   );
 
+/** A proof is accepted from `iat` up to this age, with `CLOCK_TOLERANCE` of skew either way. */
+const MAX_PROOF_AGE = 60;
+const CLOCK_TOLERANCE = 5;
+/** A `jti` stays remembered for the whole acceptance window: MAX_PROOF_AGE + 2 x CLOCK_TOLERANCE = 70 s. */
+const JTI_TTL = MAX_PROOF_AGE + 2 * CLOCK_TOLERANCE;
+
 /**
  * Check the proof of one call (RFC 9449 section 4.3 and 7). `firstUse` answers true the
  * first time it sees a `jti`: back it with a store shared by every instance.
@@ -64,8 +70,8 @@ export async function verifyDpopProof(
   const { payload } = await jwtVerify(request.proof, EmbeddedJWK, {
     typ: "dpop+jwt",
     algorithms: ["ES256", "EdDSA"],
-    maxTokenAge: "60s",
-    clockTolerance: 5,
+    maxTokenAge: MAX_PROOF_AGE,
+    clockTolerance: CLOCK_TOLERANCE,
     requiredClaims: ["htm", "htu", "iat", "jti", "ath"],
   });
   if (payload.htm !== request.method) throw mismatch(payload, "htm");
@@ -79,7 +85,7 @@ export async function verifyDpopProof(
   if (jwk === undefined || request.jkt !== (await calculateJwkThumbprint(jwk)))
     throw mismatch(payload, "cnf");
   if (typeof payload.jti !== "string") throw mismatch(payload, "jti");
-  if (!(await firstUse(payload.jti, 65)))
+  if (!(await firstUse(payload.jti, JTI_TTL)))
     throw new errors.JWTInvalid("the proof was already used");
   return payload;
 }

@@ -18,9 +18,10 @@ function parseMeta(meta: string): Record<string, string> {
     const value = match?.[1] ?? match?.[2] ?? match?.[3];
     if (value !== undefined) found[key] = value;
   }
-  // A bare word is the tab's label: ```bash curl
+  // A bare word is the tab's label: ```bash curl. `schematic` is not a label:
+  // it marks a fence that is not compiled (scripts/check-fences.ts).
   if (!found.label && !found.title && !found.filename) {
-    const bare = meta.trim();
+    const bare = meta.replace(/(^|\s)schematic(?=\s|$)/, " ").trim();
     if (bare) found.label = bare;
   }
   return found;
