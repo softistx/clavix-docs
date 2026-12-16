@@ -107,7 +107,7 @@ Behind the three routes are four requests. You do not write them with the packag
 
 A confidential client authenticates with HTTP Basic (`client_secret_basic`): a `client_secret` in the body is refused. A public client sends `client_id` in the body, with no secret.
 
-**1. Push the authorization request** to the PAR endpoint. The answer is `201` with a `request_uri`, valid for a short time and for one use. `code_challenge` is the base64url SHA-256 of a random verifier you keep for step 3.
+**1. Push the authorization request** to the [PAR endpoint](/en/reference/par). The answer is `201` with a `request_uri`, valid for a short time and for one use. `code_challenge` is the base64url SHA-256 of a random verifier you keep for step 3.
 
 <CodeGroup>
 
@@ -147,13 +147,13 @@ const { request_uri } = await response.json();
 
 </CodeGroup>
 
-**2. Send the browser to authorize.** The request itself stays at Clavix; the address carries only the client and the reference. The user signs in there, then the browser comes back to your redirect URI with `code` and `state`. Check that `state` is the one you sent.
+**2. Send the browser to [authorize](/en/reference/authorize).** The request itself stays at Clavix; the address carries only the client and the reference. The user signs in there, then the browser comes back to your redirect URI with `code` and `state`. Check that `state` is the one you sent.
 
 ```text
 https://example.clavixid.com/authorize?client_id=CLIENT_ID&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A...
 ```
 
-**3. Exchange the code** at the token endpoint, with the PKCE verifier and a DPoP proof. The first request of a session is answered `400 use_dpop_nonce` with a `DPoP-Nonce` header: sign a new proof with that nonce and send the request again once. The code is not spent by the refused request.
+**3. Exchange the code** at the [token endpoint](/en/reference/token), with the PKCE verifier and a DPoP proof. The first request of a session is answered `400 use_dpop_nonce` with a `DPoP-Nonce` header: sign a new proof with that nonce and send the request again once. The code is not spent by the refused request.
 
 <CodeGroup>
 
@@ -223,7 +223,7 @@ export async function loader({ request }: { request: Request }) {
 
 Key your own records on `sub`: it never changes, unlike an email address. Clavix signs the user in; your application keeps its own data.
 
-To read the claims again at the issuer, call the userinfo endpoint with the access token. It is bound to the key, so the call carries `Authorization: DPoP` and a proof whose `ath` is the token's hash.
+To read the claims again at the issuer, call the [userinfo endpoint](/en/reference/userinfo) with the access token. It is bound to the key, so the call carries `Authorization: DPoP` and a proof whose `ath` is the token's hash.
 
 <CodeGroup>
 
@@ -248,7 +248,7 @@ const claims = await response.json();
 
 ## Sign out
 
-Sign-out is a `POST` from your application, so a link or an image cannot sign a user out. The route you added clears the session cookie, revokes the refresh and access tokens, then sends the browser to Clavix's `end_session_endpoint` with the ID token as `id_token_hint`. Clavix ends its own session and brings the browser back to the post-logout address you registered.
+Sign-out is a `POST` from your application, so a link or an image cannot sign a user out. The route you added clears the session cookie, [revokes](/en/reference/revoke) the refresh and access tokens, then sends the browser to Clavix's [`end_session_endpoint`](/en/reference/end-session) with the ID token as `id_token_hint`. Clavix ends its own session and brings the browser back to the post-logout address you registered.
 
 ```tsx
 <form method="post" action="/sign-out">
@@ -266,4 +266,4 @@ A failure to revoke never blocks the sign-out. See [Sign out](/en/guides/sign-ou
 - [Machine-to-machine](/en/guides/machine-to-machine): tokens for a back end with no user.
 
 > [!NOTE]
-> `example.clavixid.com` and `app.example.com` are examples: `example` stands for your tenant's slug. Use the issuer of your own tenant and your application's origin. The page for each endpoint in the protocol reference is coming.
+> `example.clavixid.com` and `app.example.com` are examples: `example` stands for your tenant's slug. Use the issuer of your own tenant and your application's origin. Every endpoint above has its page in the protocol reference, starting with [discovery](/en/reference/discovery), which lists them all.

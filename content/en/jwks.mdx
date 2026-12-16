@@ -1,0 +1,79 @@
+export const description =
+  "The JSON Web Key Set of a tenant: the public signing keys, how to cache them and what rotation looks like.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="GET" path="/jwks.json">
+  The tenant's public signing keys. No authentication.
+</ApiEndpoint>
+
+The address is the `jwks_uri` of [discovery](/en/reference/discovery); read it from there. The set holds the public key (or keys) that sign access tokens, ID tokens and logout tokens, as ES256. Private keys never leave the tenant.
+
+## Request
+
+<CodeGroup>
+
+```bash curl
+curl -s https://example.clavixid.com/jwks.json
+```
+
+```ts fetch
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import { ISSUER } from "./reference-common";
+
+/** The keys are cached by the set and refetched when a `kid` is unknown. */
+const keys = createRemoteJWKSet(new URL(`${ISSUER}/jwks.json`));
+
+/** Verifies an ID token or an access token signed by the tenant. */
+export async function verify(token: string, audience: string) {
+  const { payload } = await jwtVerify(token, keys, {
+    issuer: ISSUER,
+    audience,
+    algorithms: ["ES256"],
+  });
+  return payload;
+}
+```
+
+</CodeGroup>
+
+## Response
+
+`200` JSON with `Cache-Control: public, max-age=300` and `Access-Control-Allow-Origin: *`:
+
+```json
+{
+  "keys": [
+    {
+      "kty": "EC",
+      "crv": "P-256",
+      "alg": "ES256",
+      "use": "sig",
+      "kid": "KEY_ID",
+      "x": "...",
+      "y": "..."
+    }
+  ]
+}
+```
+
+<ParamTable
+  params={[
+    { name: "kty", type: "string", description: "EC" },
+    { name: "crv", type: "string", description: "P-256" },
+    { name: "alg", type: "string", description: "ES256" },
+    { name: "use", type: "string", description: "sig" },
+    { name: "kid", type: "string", description: "Matches the `kid` in the header of the tokens the key signed." },
+  ]}
+/>
+
+## Caching and rotation
+
+Pick the key by the `kid` of the token's header. Cache the set for as long as the response allows (5 minutes), and refetch it once when a token carries a `kid` you do not know: keys rotate, and during a rotation the set holds the new key beside the old one until the tokens signed by the old one have expired. A library such as `jose` does this for you with `createRemoteJWKSet`. Only `/jwks.json` serves the set: `/.well-known/jwks.json` answers `404`.
+
+## Errors
+
+There is no OAuth error here: a method other than `GET` or an unknown path answers `404` with an empty body. Treat any other status as a failed fetch and keep verifying with the last good set until it expires.
+
+## See also
+
+[Protect your API](/en/guides/protect-your-api) verifies access tokens with this set, and [Sign out](/en/guides/sign-out) verifies logout tokens.

@@ -1,0 +1,70 @@
+export const description =
+  "Token revocation (RFC 7009): revoke a refresh token or an access token, with the same client authentication as the token endpoint.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="POST" path="/revoke">
+  Token revocation. Client authentication: client_secret_basic for a confidential client, `client_id` in the body for a public client.
+</ApiEndpoint>
+
+Revoking a refresh token ends the whole grant it belongs to, so no refresh can follow. Call it when the user signs out of your application (the [sign-out guide](/en/guides/sign-out) explains when) and when you detect a leak. An access token already issued can also be sent, but a resource server that verifies the signature locally only sees the revocation when the token expires (15 minutes).
+
+## Authentication
+
+As at [`/token`](/en/reference/token#authentication): Basic for a confidential client, otherwise `client_id` next to the token in the body. A `client_secret` parameter is refused. A token issued to another client is left alone and still answered `200`.
+
+## Request
+
+The body is `application/x-www-form-urlencoded`, at most 16 KiB.
+
+<ParamTable
+  params={[
+    { name: "token", type: "string", required: true, description: "The refresh token or the access token." },
+    { name: "token_type_hint", type: "string", description: "refresh_token or access_token. A hint only." },
+    { name: "client_id", type: "string", description: "Required for a public client." },
+  ]}
+/>
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://example.clavixid.com/revoke \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d token=$REFRESH_TOKEN \
+  -d token_type_hint=refresh_token
+```
+
+```ts fetch
+import { basicAuth, ISSUER } from "./reference-common";
+
+/** RFC 7009: `200` with an empty body, also for a token that is unknown. */
+export async function revoke(refreshToken: string): Promise<void> {
+  const response = await fetch(`${ISSUER}/revoke`, {
+    method: "POST",
+    headers: { authorization: basicAuth("CLIENT_ID", "CLIENT_SECRET") },
+    body: new URLSearchParams({
+      token: refreshToken,
+      token_type_hint: "refresh_token",
+    }),
+  });
+  if (!response.ok) throw new Error(`revocation refused: ${response.status}`);
+}
+```
+
+</CodeGroup>
+
+## Response
+
+`200` with an empty body. The answer is the same for a token that is unknown, already revoked or expired, so a caller learns nothing about tokens it does not hold.
+
+## Errors
+
+| Code | Status | Cause |
+| --- | --- | --- |
+| `invalid_client` | 401 | Unknown client, wrong or missing secret, a `client_secret` in the body, or Basic sent by a public client. `WWW-Authenticate: Basic realm="oauth"`. |
+| `invalid_request` | 400 | `token` is missing, a parameter is repeated, the body is not form-urlencoded or is over 16 KiB, or `client_id` differs from the Basic header's. |
+
+A request that uses `GET` answers `404` with an empty body.
+
+## See also
+
+[Token](/en/reference/token) and [End session](/en/reference/end-session).

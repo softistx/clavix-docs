@@ -1,0 +1,83 @@
+export const description =
+  "The userinfo endpoint: read the claims of the signed-in user with an access token, Bearer or DPoP-bound, and the refusals it answers.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="GET" path="/userinfo">
+  UserInfo (OpenID Connect Core). Authentication: an access token, as Bearer or DPoP. `POST` is accepted too.
+</ApiEndpoint>
+
+Returns the claims of the user the access token was issued for. The token must have been granted the `openid` scope, and the claims you get depend on the other scopes: `profile`, `email`, `phone` and `address` release their standard claims. `sub` is always present.
+
+A machine token (client credentials) has no user: it is refused with `401 invalid_token`.
+
+## Authentication
+
+- A Bearer token: `Authorization: Bearer ACCESS_TOKEN`.
+- A DPoP-bound token (`token_type: DPoP`): `Authorization: DPoP ACCESS_TOKEN` and a `DPoP` header whose proof has `htm` `GET`, `htu` this URL and `ath`, the base64url SHA-256 of the access token. The server may answer `use_dpop_nonce`: sign again with the nonce.
+
+## Request
+
+<CodeGroup>
+
+```bash curl
+# A DPoP-bound token; for a Bearer token send "Authorization: Bearer $ACCESS_TOKEN" and no proof.
+curl -s https://example.clavixid.com/userinfo \
+  -H "Authorization: DPoP $ACCESS_TOKEN" \
+  -H "DPoP: $PROOF"
+```
+
+```ts fetch
+import { ISSUER, readJson } from "./reference-common";
+
+export interface UserInfo {
+  sub: string;
+  name?: string;
+  email?: string;
+  email_verified?: boolean;
+  roles?: string[];
+}
+
+/** A Bearer access token (a tenant that does not require DPoP). */
+export async function userinfo(accessToken: string): Promise<UserInfo> {
+  const response = await fetch(`${ISSUER}/userinfo`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+  return readJson<UserInfo>(response);
+}
+```
+
+</CodeGroup>
+
+The [quickstart](/en/guides/server-sign-in#read-the-user) shows the DPoP call, and [Protect your API](/en/guides/protect-your-api) the proof's rules.
+
+## Response
+
+`200`, `Cache-Control: no-store`:
+
+```json
+{
+  "sub": "USER_ID",
+  "name": "Ada Lovelace",
+  "email": "ada@example.com",
+  "email_verified": true,
+  "roles": ["admin"]
+}
+```
+
+The members come from `claims_supported` in [discovery](/en/reference/discovery): `name`, `given_name`, `family_name`, `picture`, `locale`, `email`, `email_verified`, `phone_number`, `address` and the other OpenID Connect standard claims, and `roles`. A claim the user has no value for is left out.
+
+## Errors
+
+| Status | Error | Cause |
+| --- | --- | --- |
+| 401 | `invalid_request` | No credentials at all. The challenge is `WWW-Authenticate: Bearer realm="userinfo"` and the body only `{ "error": "invalid_request" }`. |
+| 401 | `invalid_token` | The token is unknown, expired, revoked, issued for another resource, or a machine token. |
+| 401 | `invalid_dpop_proof` | The proof is missing, invalid, replayed, or not for this method, URL or token. |
+| 401 | `use_dpop_nonce` | Retry with a proof that carries the `DPoP-Nonce` header's value. |
+| 403 | `insufficient_scope` | The token was not granted `openid`. The challenge names `scope="openid"`. |
+
+The challenge of every refusal is in `WWW-Authenticate`, with the scheme (`Bearer` or `DPoP`) of the request and, for DPoP, the accepted `algs`.
+
+## See also
+
+[Token](/en/reference/token), [JWKS](/en/reference/jwks) (the ID token already carries the main claims), and [Protect your API](/en/guides/protect-your-api).

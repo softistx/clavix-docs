@@ -1,0 +1,98 @@
+export const description =
+  "Protected resource metadata (RFC 9728): the document your API or MCP server publishes so a client can find its authorization server, and the challenge that points to it.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="GET" path="/.well-known/oauth-protected-resource/{resource-path}">
+  Protected resource metadata. Served by your resource server, not by Clavix. No authentication.
+</ApiEndpoint>
+
+An MCP server or an API that Clavix issues tokens for is a resource server. It publishes this document so a client that knows only its URL can discover which authorization server to use. The authorization server itself, `https://example.clavixid.com`, has no such document: it answers `404` at that path.
+
+The document lives at `/.well-known/oauth-protected-resource` followed by the resource's path. For the resource `https://api.example.com/mcp` it is `https://api.example.com/.well-known/oauth-protected-resource/mcp`. The [MCP guide](/en/guides/mcp) shows how to publish it with `protectedResource()` from `@softistx/janus-oauth`.
+
+## Request
+
+<CodeGroup>
+
+```bash curl
+# 1. Call the resource with no token and read the challenge.
+curl -si https://api.example.com/mcp | grep -i www-authenticate
+# www-authenticate: Bearer resource_metadata="https://api.example.com/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:write"
+
+# 2. Read the document the challenge points to.
+curl -s https://api.example.com/.well-known/oauth-protected-resource/mcp
+```
+
+```ts fetch
+export interface ProtectedResourceMetadata {
+  resource: string;
+  authorization_servers: string[];
+  scopes_supported?: string[];
+  bearer_methods_supported?: string[];
+  dpop_signing_alg_values_supported?: string[];
+  dpop_bound_access_tokens_required?: boolean;
+}
+
+/** Finds the metadata URL in the `WWW-Authenticate` challenge of a 401. */
+export function metadataUrlOf(challenge: string): string | undefined {
+  return /resource_metadata="([^"]+)"/.exec(challenge)?.[1];
+}
+
+/** Calls the resource with no token, then follows its challenge to the document. */
+export async function discoverResource(
+  resourceUrl: string,
+): Promise<ProtectedResourceMetadata> {
+  const refused = await fetch(resourceUrl);
+  const url = metadataUrlOf(refused.headers.get("www-authenticate") ?? "");
+  if (url === undefined) throw new Error("the resource names no metadata");
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`metadata answered ${response.status}`);
+  return (await response.json()) as ProtectedResourceMetadata;
+}
+```
+
+</CodeGroup>
+
+## Response
+
+`200` JSON, `Cache-Control: public, max-age=300`, `Access-Control-Allow-Origin: *`:
+
+```json
+{
+  "resource": "https://api.example.com/mcp",
+  "authorization_servers": ["https://example.clavixid.com"],
+  "scopes_supported": ["mcp:read", "mcp:write"],
+  "bearer_methods_supported": ["header"],
+  "dpop_signing_alg_values_supported": ["ES256", "EdDSA"],
+  "dpop_bound_access_tokens_required": false
+}
+```
+
+<ParamTable
+  params={[
+    { name: "resource", type: "string", required: true, description: "The resource's identifier: the `resource` and the audience of its tokens." },
+    { name: "authorization_servers", type: "string[]", required: true, description: "The issuers that can issue tokens for it. Fetch `<issuer>/.well-known/openid-configuration` or the OAuth document next." },
+    { name: "scopes_supported", type: "string[]", description: "The scopes to ask for." },
+    { name: "bearer_methods_supported", type: "string[]", description: "[\"header\"]: tokens go in the Authorization header." },
+    { name: "dpop_signing_alg_values_supported", type: "string[]", description: "Present when the resource accepts DPoP." },
+    { name: "dpop_bound_access_tokens_required", type: "boolean", description: "true when it refuses an unbound token." },
+  ]}
+/>
+
+## The challenge
+
+A request without a valid token answers `401` with a challenge that carries the document's address and the scopes to ask for:
+
+```text
+WWW-Authenticate: Bearer resource_metadata="https://api.example.com/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:write"
+```
+
+A token that is valid but lacks a scope is `403` with `error="insufficient_scope"` and the missing `scope`. A resource that accepts DPoP adds `DPoP algs="ES256 EdDSA"` as a second challenge.
+
+## Errors
+
+A client that cannot read the document (a status other than `200`, a `resource` different from the URL it called, or an issuer it does not trust in `authorization_servers`) must stop and not send credentials.
+
+## See also
+
+[MCP servers](/en/guides/mcp), [Protect your API](/en/guides/protect-your-api) and [Discovery](/en/reference/discovery).
