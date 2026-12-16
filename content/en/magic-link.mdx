@@ -1,0 +1,39 @@
+export const description =
+  "Magic-link sign-in on the hosted pages: the two operations, the confirmation page flow, and the limits.";
+export const updated = "2026-12-16";
+
+A user signs in from a link sent to their e-mail. It is off by default; each tenant turns it on in its sign-in policy (see [Sign-in methods](/en/guides/sign-in-methods)).
+
+## What the hosted page calls
+
+On the tenant's host, `POST /graphql` with a JSON body (same origin as the page):
+
+| Operation                 | Input           | Answer                                                                                       | Refusals                                                                |
+| ------------------------- | --------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `requestMagicLink(email)` | `EmailAddress!` | `{ expiresAt }` (15 minutes), always, known address or not                                   | `MAGIC_LINK_DISABLED` 404, `MAIL_THROTTLED` 429 (`Retry-After`)         |
+| `confirmMagicLink(token)` | `String!`       | `{ user { id email name emailVerified }, expiresAt }` and the session cookie                 | `MAGIC_LINK_DISABLED` 404, `MAGIC_LINK_INVALID` 401                     |
+
+```bash
+curl -s https://example.clavixid.com/graphql -H 'content-type: application/json' \
+  -d '{"query":"mutation($e:EmailAddress!){ requestMagicLink(email:$e){ expiresAt } }","variables":{"e":"ada@example.com"}}'
+```
+
+## The page flow
+
+The sign-in link page works in four steps:
+
+1. The e-mail's button opens `/sign-in/link?token=<token>` on the tenant's host.
+2. That page only shows a "Sign in" button. It does not sign in on load, because mail scanners open links.
+3. The button posts `confirmMagicLink(token)` (from your server, forwarding the `Set-Cookie`), then goes on.
+4. On `MAGIC_LINK_INVALID`, show "this link is no longer valid" and a form that calls `requestMagicLink`.
+
+Show the "e-mail me a link" button only when `hostedSignInMethods.methods` lists `MAGIC_LINK`.
+
+## Behaviour
+
+- **No enumeration**: the answer is the same for an account, an unknown address and, on a closed tenant, an address not invited.
+- **One live link per user**: a new request spends the previous link.
+- **The link proves the e-mail**: `emailVerified` becomes true.
+- **Limits**: 5 requests per address and 10 minutes, plus per-client-address and per-tenant limits shared with the e-mail code.
+- **Off**: both operations answer 404 `MAGIC_LINK_DISABLED`; a link mailed earlier is not spent.
+- **Second factor**: when the user holds a second factor, `confirmMagicLink` answers a second-factor challenge instead of a session (see [Sign-in methods](/en/guides/sign-in-methods)).

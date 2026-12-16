@@ -1,6 +1,12 @@
 import type { MetaDescriptor } from "react-router";
 import { DEFAULT_LANGUAGE, LANGUAGES, type Language } from "./languages";
-import { HOME_ID, type PageDef, pageHref, readyPages } from "./pages";
+import {
+  HOME_ID,
+  isTranslated,
+  type PageDef,
+  pageHref,
+  readyPages,
+} from "./pages";
 import { pageTitle, SITE_NAME } from "./titles";
 
 /** The site's address when `SITE_URL` is not set. */
@@ -46,10 +52,12 @@ export function pageUrl(origin: string, page: PageDef, language: Language) {
 /** The `hreflang` alternates of a page: each language, then `x-default` (English). */
 export function alternates(origin: string, page: PageDef) {
   return [
-    ...LANGUAGES.map((language) => ({
-      hreflang: language as string,
-      href: pageUrl(origin, page, language),
-    })),
+    ...LANGUAGES.filter((language) => isTranslated(page, language)).map(
+      (language) => ({
+        hreflang: language as string,
+        href: pageUrl(origin, page, language),
+      }),
+    ),
     { hreflang: "x-default", href: pageUrl(origin, page, DEFAULT_LANGUAGE) },
   ];
 }
@@ -88,10 +96,13 @@ export function seoMeta({
   title: string;
   description: string | undefined;
 }): MetaDescriptor[] {
-  const url = pageUrl(origin, page, language);
+  const translated = isTranslated(page, language);
+  // A stub page names the English page as its canonical and stays out of the index.
+  const url = pageUrl(origin, page, translated ? language : DEFAULT_LANGUAGE);
   const image = `${origin}${OG_IMAGE_PATH}`;
   const meta: MetaDescriptor[] = [
     { tagName: "link", rel: "canonical", href: url },
+    ...(translated ? [] : [{ name: "robots", content: "noindex" }]),
     ...alternates(origin, page).map(({ hreflang, href }) => ({
       tagName: "link",
       rel: "alternate",
@@ -128,10 +139,12 @@ export function seoMeta({
 /** Every public URL with its alternates, for `sitemap.xml`: ready pages only. */
 export function sitemapEntries(origin: string) {
   return LANGUAGES.flatMap((language) =>
-    readyPages().map((page) => ({
-      loc: pageUrl(origin, page, language),
-      alternates: alternates(origin, page),
-    })),
+    readyPages()
+      .filter((page) => isTranslated(page, language))
+      .map((page) => ({
+        loc: pageUrl(origin, page, language),
+        alternates: alternates(origin, page),
+      })),
   );
 }
 

@@ -1,0 +1,145 @@
+export const description =
+  "Sign users out: RP-initiated logout at the end session endpoint, the confirmation page, and back-channel logout tokens sent to your server.";
+export const updated = "2026-12-16";
+
+Each tenant's discovery document (`/.well-known/openid-configuration`) announces `end_session_endpoint`, for example `https://example.clavixid.com/end-session`. It implements OpenID Connect RP-Initiated Logout 1.0, so your application can end the user's Clavix session when the user signs out of your application.
+
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
+## Register where the browser may come back
+
+A client lists the URIs it accepts after a logout. They are matched exactly (scheme, host, path, query, trailing slash), follow the redirect URI rules (HTTPS, no fragment, `http` only on loopback) and number at most 10. A refused URI is `BAD_USER_INPUT` whose `extensions.field` is the offending path, such as `postLogoutRedirectUris.0`.
+
+```graphql
+mutation ($tenantId: ID!) {
+  createClient(
+    tenantId: $tenantId
+    input: {
+      name: "Web app"
+      type: CONFIDENTIAL
+      redirectUris: ["https://app.example.com/callback"]
+      postLogoutRedirectUris: ["https://app.example.com/signed-out"]
+    }
+  ) {
+    clientSecret
+  }
+}
+```
+
+`updateClient` takes the same field: `[]` clears the list and leaving the field out keeps it. `Client.postLogoutRedirectUris` reads it back.
+
+## Send the browser to the endpoint
+
+<CodeGroup>
+
+```bash curl
+# A browser navigation, not an API call: open this URL.
+https://example.clavixid.com/end-session?id_token_hint=ID_TOKEN&client_id=web-app&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fsigned-out&state=STATE
+```
+
+```ts fetch
+function endSessionUrl(idToken: string, state: string): string {
+  const url = new URL("https://example.clavixid.com/end-session");
+  url.searchParams.set("id_token_hint", idToken); // the ID token you got at sign-in
+  url.searchParams.set("client_id", "web-app");
+  url.searchParams.set(
+    "post_logout_redirect_uri",
+    "https://app.example.com/signed-out",
+  );
+  url.searchParams.set("state", state); // given back on the redirect
+  return url.toString();
+}
+
+// In a route handler: send the browser there.
+export function signOut(idToken: string, state: string): Response {
+  return Response.redirect(endSessionUrl(idToken, state), 302);
+}
+```
+
+</CodeGroup>
+
+The request is a browser navigation (GET, or a form POST), so the user's Clavix session cookie travels with it.
+
+| Case                                                                                                                              | What happens                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Valid hint, registered URI                                                                                                        | the browser's session ends, its cookie is cleared, 302 to the URI with `state`      |
+| Valid hint, no `post_logout_redirect_uri`                                                                                         | the session ends, 302 to the tenant's sign-in page                                  |
+| `post_logout_redirect_uri` not registered for the client                                                                          | `400 invalid_request`, nothing ended, no redirect                                   |
+| No hint, an unusable hint (bad signature, a retired key, another user's or a wrong audience), or a browser signed in as another user | nothing ended yet: 302 to the hosted `/logout` page, which asks the user to confirm |
+| The browser has no session                                                                                                        | counts as logged out: 302 to the target                                             |
+
+An expired hint is not refused: a hint that is still signed by a current key and names the signed-in user ends the session at once. What a hint proves is "this key signed it for this user", not "it is fresh".
+
+Send the request to the issuer's own host (`end_session_endpoint` in discovery): on another host of the tenant, a GET is redirected there with its query and any other method gets `400 invalid_request`. `state` travels in a cookie, so a very long `state` (over about 3800 bytes sealed) is refused with `400 invalid_request`.
+
+A refusal in a browser is a page, not JSON: a request that sends `Accept: text/html` and is refused is answered `303` to an error page on the issuer's host with a `reason` code (`redirect_not_registered`, `state_too_large` or `invalid_request`). Any other caller keeps the `400` JSON.
+
+Only the session of the browser that sent the request ends, never every session of the user. The endpoint answers for a suspended tenant too, so a user can always leave.
+
+## The confirmation page
+
+When the hint is missing or unusable, the user lands on the hosted `/logout` page, which asks to confirm. If you build your own sign-in pages on the tenant's GraphQL API, the page uses three open operations (no session needed):
+
+```graphql
+query {
+  logoutRequest {
+    clientId
+    clientName
+    user {
+      id
+      email
+    }
+  }
+}
+mutation {
+  confirmLogout {
+    redirectTo
+  }
+}
+mutation {
+  cancelLogout {
+    redirectTo
+  }
+}
+```
+
+`logoutRequest` is `null` without a pending logout. `confirmLogout` ends the session and returns `redirectTo`, a registered URI with its `state` or the tenant's sign-in URL; the page navigates there. Without a pending logout it is refused with `LOGOUT_REQUEST_INVALID` (400).
+
+`cancelLogout` keeps the session. Its `redirectTo` is the registered URI with its `state` when the request named one, so your application learns the user stayed, and `null` otherwise.
+
+## Revoke tokens
+
+Logout ends the Clavix session; it does not revoke tokens already issued. To cut your application's API access, revoke the refresh token at `/revoke`. An access token stays valid until it expires.
+
+## Back-channel logout
+
+An application that keeps its own sessions can be told, server to server, that a user's Clavix sessions ended (OpenID Connect Back-Channel Logout 1.0). Each tenant's discovery document announces `backchannel_logout_supported: true`.
+
+Register the client's endpoint:
+
+```graphql
+mutation ($tenantId: ID!, $id: ID!) {
+  updateClient(
+    tenantId: $tenantId
+    id: $id
+    input: {
+      backchannelLogoutUri: "https://app.example.com/backchannel-logout"
+      backchannelLogoutSessionRequired: true
+    }
+  ) {
+    id
+  }
+}
+```
+
+`backchannelLogoutUri` is HTTPS only, with no fragment and no credentials; `""` clears it and leaving it out keeps it. With `backchannelLogoutSessionRequired: true`, ID tokens carry the session id as `sid` and each logout token names the same `sid`. A client with the flag off gets one token per logout event, with the `sub` alone.
+
+Clavix sends a signed `logout_token` (a JWT with `sub`, `aud` set to your client, `events` and a `jti`, no `nonce`) in a form POST to your URI, to every client the user holds a grant with, when:
+
+- an operator disables the user, ends the user's sessions or deletes the user;
+- the user signs out of a session (the hosted confirmation included) or an RP-initiated logout ends it. Then the clients told are those holding a standing token issued under that session;
+- an operator ends a single session, or a password reset signs the user out everywhere (the `sub` alone is sent, so a client that requires a `sid` is skipped).
+
+A client that is down or refuses never fails the sign-out. Delivery is queued and retried with backoff over about an hour, and only the clients that failed are retried. A client that requires a `sid` gets one token per ended session (at most 50 per delivery) and every other client one token with the `sub` alone.
+
+Your receiver verifies the token against the tenant's JWKS, checks `iss`, `aud` and the `events` member naming the back-channel logout event of the OpenID Connect specification, and ends the sessions it holds for `sub`. Be idempotent: in an RP-initiated logout the client that started it still receives its own token, and a client that requires a `sid` may be sent a `sid` it does not know, which it ignores. The transport refuses private, loopback and link-local addresses and does not follow redirects.

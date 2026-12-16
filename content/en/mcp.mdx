@@ -1,0 +1,155 @@
+export const description =
+  "Let MCP clients and agents register and sign in to your tenant: the agents policy, the registration flow, and the protected resource document your MCP server serves.";
+export const updated = "2026-12-16";
+
+An MCP client (Claude, an IDE, a script) finds a tenant's authorization server from a 401, registers itself, then runs the authorization code flow with PKCE. A tenant opts in; by default nobody can register.
+
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
+## Turn it on
+
+The tenant's OAuth policy carries `agents`:
+
+| Field               | Meaning                                                                                                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dynamic`           | `off` (default): `/register` answers 400 `invalid_request`. `restricted`: RFC 7591 registration, but only for the MCP clients' known callbacks and loopback addresses, plus `redirectUris`. `open`: any valid redirect URI. |
+| `redirectUris`      | Extra callbacks accepted in `restricted` mode. A URI the OAuth rules refuse is rejected with `BAD_USER_INPUT`.                                                                                                              |
+| `metadataDocuments` | Accept a Client ID Metadata Document URL as a `client_id`.                                                                                                                                                                  |
+| `allowHosts`        | Hosts a document may be fetched from, besides the MCP clients' own. Exact names or `*.example.com`.                                                                                                                         |
+
+Prefer `restricted`: `open` lets anyone register a client with any callback, and the consent screen is the only gate.
+
+```graphql
+query {
+  oauthPolicy(tenantId: "...") {
+    agents {
+      dynamic
+      redirectUris
+      metadataDocuments
+      allowHosts
+    }
+    agentsNeedPushOrProof
+  }
+}
+mutation {
+  updateOAuthPolicy(
+    tenantId: "..."
+    input: { agents: { dynamic: RESTRICTED } }
+  ) {
+    version
+  }
+}
+```
+
+A field left out keeps its value. `allowHosts` is lower-cased and de-duplicated (DNS names or `*.example.com`, 50 at most), and `redirectUris` holds 50 at most. Each change is the admin event `oauthPolicy.update`.
+
+> [!NOTE]
+> `agentsNeedPushOrProof` is `true` when agents are on while the tenant requires pushed authorization requests or DPoP as a whole. Those two switches have no per-client exemption, so an MCP client that does not push its requests or prove its tokens is refused. Saving is still allowed.
+
+## The flow
+
+1. The resource server answers 401 with `WWW-Authenticate: Bearer resource_metadata="..."`.
+2. The client reads the metadata, finds the issuer, and reads `/.well-known/oauth-authorization-server`, which lists `registration_endpoint` (and `client_id_metadata_document_supported` when documents are on).
+3. It registers:
+
+<CodeGroup>
+
+```bash curl
+curl -s https://example.clavixid.com/register -H 'content-type: application/json' -d '{
+  "client_name": "My agent",
+  "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+  "token_endpoint_auth_method": "none"
+}'
+# 201 { "client_id": "...", "client_name": "My agent", ... }
+```
+
+```ts fetch
+const response = await fetch("https://example.clavixid.com/register", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    client_name: "My agent",
+    redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+    token_endpoint_auth_method: "none",
+  }),
+});
+const { client_id } = await response.json();
+```
+
+</CodeGroup>
+
+4. It runs `/authorize` with `code_challenge` (S256) and the `resource`, the user approves, and `/token` exchanges the code. The token is bound to the resource.
+
+An MCP server that calls downstream APIs for the user trades the agent's token for one on the API: give the server (a confidential client) token exchange rules with `subjectAgents: true`, see [Agents' tokens](/en/guides/token-exchange).
+
+## Refusals
+
+| Answer                                                | Cause                                                                                                     |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 400 `invalid_request`                                 | The tenant's policy is off                                                                                |
+| 400 `invalid_redirect_uri`                            | The callback is not accepted in `restricted` mode                                                         |
+| 400 `invalid_client_metadata`                         | A grant the tenant does not offer to agents: the device URN and the token exchange URN are always refused |
+| 403 `access_denied`                                   | The agents quota of the plan is reached                                                                   |
+| 403                                                   | The tenant is suspended                                                                                   |
+| 429 `temporarily_unavailable` + `Retry-After`        | Too many registrations: retry after the delay                                                             |
+| 429 `temporarily_unavailable` on `/authorize`, `/par` | Too many metadata document fetches: retry after the delay                                                 |
+
+## Counting
+
+Every registered client and every metadata document client that reached `/authorize` is an agent of the tenant. Agents are not counted in the clients quota; they have a quota of their own. A tenant at its quota refuses a new document client on `/authorize` and `/par` with 403 `access_denied` before the document is fetched (a client already recorded keeps working).
+
+## Manage agents in the console
+
+`clients(tenantId, kind: [...])` lists the tenant's clients. `Client.registration` is `CONSOLE` (made in the console), `DYNAMIC` (registered at `/register`) or `METADATA` (a Client ID Metadata Document). `kind: [DYNAMIC, METADATA]` is the agents list. An agent is read-only in the console: `client(id)` reads it, while `updateClient`, `rotateClientSecret` and `setClientTokenExchange` answer `NOT_FOUND`.
+
+`deleteClient` works for every kind. It removes the client, closes its grants and tokens, and frees the quota. An agent that registered itself and was never authorized is cleaned up automatically after a few days.
+
+## Serve the protected resource document
+
+An MCP server (or any API that accepts the tokens) tells clients where to sign in with an OAuth protected resource metadata document (RFC 9728). It is served by the resource server itself, on its own origin, so Clavix hosts no copy: the console builds it and shows it, ready to be served.
+
+`Resource.metadataUrl` is where it must be served (`/.well-known/oauth-protected-resource` plus the resource URI's path, on the URI's origin), and `Resource.protectedResourceMetadata` is the JSON text:
+
+```graphql
+query {
+  resource(tenantId: "...", id: "...") {
+    metadataUrl
+    protectedResourceMetadata
+  }
+}
+```
+
+```json
+{
+  "resource": "https://api.example.com/mcp",
+  "authorization_servers": ["https://example.clavixid.com"],
+  "scopes_supported": ["read", "write"]
+}
+```
+
+- The issuer is the tenant's (its primary custom host when it has one). The scopes are the resource's own.
+- When the tenant requires DPoP, the document adds `dpop_signing_alg_values_supported` (`ES256`, `EdDSA`) and `dpop_bound_access_tokens_required: true`.
+- The document is computed on each read, so a scope or a policy change shows at once.
+
+To serve it from your own server, build it with `protectedResource({ resource, issuer, scopes }).metadata` from `@softistx/janus-oauth`, and answer your 401s with the same package's `challenge()`.
+
+## Drive the console from an agent
+
+A console user can let an agent run the console. The console host serves a Streamable HTTP MCP server at `/mcp` with three tools over the console's GraphQL schema: `graphql_schema` (call it first), `graphql_query` and `graphql_mutate`. The agent is the console user behind the grant: every call goes through the console's own guards, budgets and audit events, with the user as the actor.
+
+The endpoint is an OAuth 2.1 protected resource. The client reads it from the 401, registers at `/register`, then signs in with an authorization code and PKCE as the console user. Its scopes:
+
+| Scope           | Lets the agent                             |
+| --------------- | ------------------------------------------ |
+| `console:read`  | run queries                                |
+| `console:write` | run mutations (it includes `console:read`) |
+
+A grant without `console:write` is shown no mutation and is refused `graphql_mutate` (403 `insufficient_scope`). The token must belong to a console user acting for itself: a client credentials token or an exchanged token is a 401.
+
+In Claude Code, one command adds the server; the client reads the 401, registers and opens the browser for the consent:
+
+```bash
+claude mcp add --transport http clavix-console https://console.clavixid.com/mcp
+```
+
+A refused or failed call is a tool result with `isError` and `{"code":"TOOL_FAILED","details":[{"code":"FORBIDDEN","path":["users"]}]}`. The agent is told to read the refusal and never work around it. What is destructive or hands out a credential is not in the tools: operator management, deleting a tenant, and every operation that takes or returns a secret. Do those in the console. No secret is ever returned over MCP. A body over 64 KiB is a 413, a batch is a 400, and each grant is rate limited (429 with `Retry-After`).
