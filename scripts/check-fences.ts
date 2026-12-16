@@ -9,22 +9,36 @@ export const SCHEMATIC = "schematic";
 
 export type Fence = { line: number; meta: string; lines: string[] };
 
-/** Every `ts` / `typescript` fence of an MDX text, with its meta and its non-blank trimmed lines. */
+/** The fewest non-blank lines a fence may have to count as matched, unless it holds an import. */
+export const MIN_LINES = 3;
+
+/** Does the meta carry `schematic` as a bare token (not inside a quoted value such as title="...")? */
+export function isSchematic(meta: string): boolean {
+  const bare = meta.replace(/"[^"]*"|'[^']*'/g, " ");
+  return bare.split(/\s+/).includes(SCHEMATIC);
+}
+
+/** Every `ts` / `tsx` / `typescript` fence of an MDX text, with its meta and its non-blank trimmed lines. */
 export function tsFences(source: string): Fence[] {
   const lines = source.split("\n");
   const fences: Fence[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const open = /^```(ts|typescript)(?:\s+(.*))?$/.exec(lines[i] as string);
+    // ``` or ~~~ (3 or more), any indentation, any case of the language.
+    const open = /^\s*(`{3,}|~{3,})\s*(ts|tsx|typescript)\b(.*)$/i.exec(
+      lines[i] as string,
+    );
     if (!open) continue;
+    const marker = open[1] as string;
+    const close = new RegExp(`^\\s*${marker[0]}{${marker.length},}\\s*$`);
     const body: string[] = [];
     let j = i + 1;
-    while (j < lines.length && !(lines[j] as string).startsWith("```")) {
+    while (j < lines.length && !close.test(lines[j] as string)) {
       body.push(lines[j] as string);
       j++;
     }
     fences.push({
       line: i + 1,
-      meta: open[2] ?? "",
+      meta: (open[3] ?? "").trim(),
       lines: body.map((l) => l.trim()).filter((l) => l !== ""),
     });
     i = j;
@@ -41,7 +55,9 @@ const normalized = (source: string): string[] =>
 /** Is the fence a run of consecutive lines of one example (indentation and blank lines aside)? */
 export function isCompiled(fence: Fence, examples: string[][]): boolean {
   const { lines } = fence;
-  if (lines.length === 0) return true;
+  // Too short to prove anything (a lone `}` is a line of every file) unless it imports.
+  if (lines.length < MIN_LINES && !lines.some((l) => /^import\s/.test(l)))
+    return false;
   return examples.some((file) => {
     for (let start = 0; start + lines.length <= file.length; start++) {
       if (lines.every((l, k) => file[start + k] === l)) return true;
@@ -56,9 +72,7 @@ export function uncompiledFences(
   examples: string[][],
 ): Fence[] {
   return tsFences(source).filter(
-    (fence) =>
-      !new RegExp(`(^|\\s)${SCHEMATIC}(\\s|$)`).test(fence.meta) &&
-      !isCompiled(fence, examples),
+    (fence) => !isSchematic(fence.meta) && !isCompiled(fence, examples),
   );
 }
 
@@ -66,7 +80,7 @@ if (import.meta.main) {
   const dir = join(ROOT, "examples");
   const examples = readdirSync(dir, { recursive: true })
     .map(String)
-    .filter((file) => file.endsWith(".ts"))
+    .filter((file) => /\.tsx?$/.test(file))
     .map((file) => normalized(readFileSync(join(dir, file), "utf8")));
   const missing: string[] = [];
   for (const language of LANGUAGES) {

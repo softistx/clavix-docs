@@ -300,7 +300,7 @@ const claims = await response.json();
 
 Sign-out is a `POST` from your application, so a link or an image cannot sign a user out. The route you added clears the session cookie, [revokes](/en/reference/revoke) the refresh and access tokens, then sends the browser to Clavix's [`end_session_endpoint`](/en/reference/end-session) with the ID token as `id_token_hint`. Clavix ends its own session and brings the browser back to the post-logout address you registered.
 
-```tsx
+```tsx schematic
 <form method="post" action="/sign-out">
   <button type="submit">Sign out</button>
 </form>

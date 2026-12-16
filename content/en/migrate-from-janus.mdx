@@ -194,7 +194,7 @@ Every call to the API goes through `clavix.sendOf(request)` with the public URL 
 
 When Clavix is the application's only sign-in method, every "Sign in" goes straight to Clavix (`/auth/clavix?next=…`), with no page showing a lone "Continue with Clavix" button. The sign-in route's loader does it: `clavix.landing(request)` throws the redirect.
 
-```tsx
+```tsx schematic
 // app/routes/sign-in.tsx
 export async function loader({ request }: Route.LoaderArgs) {
   const { headers, ...page } = await clavix.landing(request); // redirects when it has nothing to say
