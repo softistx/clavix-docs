@@ -1,0 +1,10 @@
+<svg role="img" aria-label="docs.clavixid.com" xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#e8eaf6"/>
+  <g transform="translate(96 96)" fill="none" stroke="#3f4a9e" stroke-width="10" stroke-linecap="round">
+    <path d="M110 40A64 64 0 1 0 110 108"/>
+    <circle cx="64" cy="74" r="8" fill="#3f4a9e" stroke="none"/>
+  </g>
+  <text x="96" y="330" font-family="Helvetica, Arial, sans-serif" font-size="96" font-weight="700" fill="#262d6b">Clavix Docs</text>
+  <text x="96" y="410" font-family="Helvetica, Arial, sans-serif" font-size="38" fill="#4a4f77">Sign users in and protect your API</text>
+  <text x="96" y="540" font-family="Helvetica, Arial, sans-serif" font-size="30" fill="#3f4a9e">docs.clavixid.com</text>
+</svg>
