@@ -16,7 +16,13 @@ import { docNavItems } from "~/site/doc-nav";
 import { usePageLanguage } from "~/site/language";
 import { LANGUAGES } from "~/site/languages";
 import { Logotype } from "~/site/logotype";
-import { switchHref } from "~/site/pages";
+import {
+  HOME_ID,
+  type PageDef,
+  pageById,
+  pageHref,
+  switchHref,
+} from "~/site/pages";
 import { LANGUAGE_LABEL, UI } from "~/site/titles";
 
 /** The library gives its links an `href`; React Router's `Link` wants `to`. */
@@ -37,7 +43,7 @@ export default function DocsLayout() {
       }
     )?.toc ?? [];
   const t = UI[language];
-  const home = `/${language}`;
+  const home = pageHref(pageById(HOME_ID) as PageDef, language);
 
   return (
     <I18nProvider

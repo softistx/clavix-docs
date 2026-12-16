@@ -12,11 +12,12 @@ docker run --rm -p 3000:3000 -e SITE_URL=https://docs.clavixid.com clavix-docs
 
 ## Environment
 
-| Variable   | Default                     | Effect                                                                   |
-| ---------- | --------------------------- | ------------------------------------------------------------------------ |
-| `PORT`     | `3000`                      | the listening port                                                       |
-| `HOST`     | `0.0.0.0`                   | the listening address                                                    |
-| `SITE_URL` | `https://docs.clavixid.com` | the origin of canonical URLs, hreflang and the sitemap, read at run time |
+| Variable      | Default                     | Effect                                                                                         |
+| ------------- | --------------------------- | ---------------------------------------------------------------------------------------------- |
+| `PORT`        | `3000`                      | the listening port                                                                             |
+| `HOST`        | `0.0.0.0`                   | the listening address                                                                          |
+| `SITE_URL`    | `https://docs.clavixid.com` | the origin of canonical URLs, hreflang and the sitemap, read at run time                       |
+| `TRUST_PROXY` | unset                       | set behind a reverse proxy, so the client address and protocol come from its forwarded headers |
 
 ## Health
 
