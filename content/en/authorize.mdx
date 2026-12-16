@@ -50,6 +50,8 @@ export function readCallback(callback: URL, expectedState: string): string {
 
 </CodeGroup>
 
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
 Only `GET` is served. Any other method answers `404` with an empty body.
 
 <ParamTable
@@ -101,4 +103,4 @@ Once the `redirect_uri` is known and registered, a refusal is a redirect to it w
 
 ## See also
 
-[PAR](/en/reference/par), [token](/en/reference/token), and the [quickstart](/en/guides/server-sign-in), which sends the browser here for you.
+[PAR](/en/reference/par), [token](/en/reference/token), and the [quickstart](/en/quickstart), which sends the browser here for you.

@@ -112,6 +112,8 @@ export const delegatedToken = (subjectToken: string) =>
 
 </CodeGroup>
 
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
 ## Response
 
 `200` with `Cache-Control: no-store` and `Pragma: no-cache`:
@@ -231,4 +233,4 @@ A refusal is `400` JSON, `{ "error": "...", "error_description": "..." }`, excep
 
 ## See also
 
-[Authorize](/en/reference/authorize), [refresh and revoke](/en/reference/revoke), [JWKS](/en/reference/jwks) to verify the tokens, and [the quickstart](/en/guides/server-sign-in).
+[Authorize](/en/reference/authorize), [refresh and revoke](/en/reference/revoke), [JWKS](/en/reference/jwks) to verify the tokens, and [the quickstart](/en/quickstart).

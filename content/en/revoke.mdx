@@ -52,6 +52,8 @@ export async function revoke(refreshToken: string): Promise<void> {
 
 </CodeGroup>
 
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
 ## Response
 
 `200` with an empty body. The answer is the same for a token that is unknown, already revoked or expired, so a caller learns nothing about tokens it does not hold.

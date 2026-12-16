@@ -6,7 +6,7 @@ export const updated = "2026-12-16";
   Pushed authorization request. Client authentication: client_secret_basic for a confidential client, none for a public client.
 </ApiEndpoint>
 
-The request is sent from your server, so the authorization parameters never travel in the browser's address bar. The answer is a `request_uri` that you give to [`/authorize`](/en/reference/authorize). A client can be configured to require PAR; the [quickstart](/en/guides/server-sign-in) does.
+The request is sent from your server, so the authorization parameters never travel in the browser's address bar. The answer is a `request_uri` that you give to [`/authorize`](/en/reference/authorize). A client can be configured to require PAR; the [quickstart](/en/quickstart) does.
 
 ## Authentication
 
@@ -82,6 +82,8 @@ export async function pushAuthorizationRequest(
 ```
 
 </CodeGroup>
+
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
 
 ## Response
 

@@ -54,6 +54,8 @@ export async function fetchMetadata(
 
 </CodeGroup>
 
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
 Check that `issuer` equals the address you asked, and refuse the document otherwise.
 
 ## Members
@@ -90,6 +92,40 @@ The list is the set a tenant announces today; a member you need is always in the
 ## Errors
 
 A wrong method (anything but `GET`) or an unknown path answers `404` with an empty body. A tenant that does not exist or is unreachable has no document: treat any status other than `200` as a failed discovery and keep the last good copy.
+
+## Shared helpers
+
+Every TypeScript example of this reference imports these few helpers from `./reference-common`: the issuer, the `client_secret_basic` header and a reader that turns an OAuth refusal into an error. Copy them once into your project.
+
+```ts reference-common.ts
+/** The issuer of a tenant: `example` stands for your tenant's slug. */
+export const ISSUER = "https://example.clavixid.com";
+
+/** The error body of every OAuth endpoint (RFC 6749 section 5.2). */
+export interface OAuthErrorBody {
+  error: string;
+  error_description?: string;
+}
+
+/** `client_secret_basic`: the id and the secret form-urlencoded, then Basic. */
+export function basicAuth(clientId: string, clientSecret: string): string {
+  const encode = (value: string) =>
+    encodeURIComponent(value).replace(/%20/g, "+");
+  return `Basic ${btoa(`${encode(clientId)}:${encode(clientSecret)}`)}`;
+}
+
+/** Throws the endpoint's refusal as an Error whose message is the error code. */
+export async function readJson<T>(response: Response): Promise<T> {
+  const body: unknown = await response.json();
+  if (!response.ok) {
+    const refusal = body as OAuthErrorBody;
+    throw new Error(
+      `${response.status} ${refusal.error}: ${refusal.error_description ?? ""}`,
+    );
+  }
+  return body as T;
+}
+```
 
 ## See also
 
