@@ -13,7 +13,17 @@ export type PageDef = {
   readonly method?: Method;
   /** Written yet? An unwritten page is in the nav as « Soon » and has no URL. */
   readonly ready: boolean;
+  /**
+   * Languages whose page is only a « translation to come » stub. Such a page is kept
+   * out of that language's sitemap, sidebar and hreflang set and is `noindex`;
+   * the translation pass removes the entry.
+   */
+  readonly untranslated?: readonly Language[];
 };
+
+/** Is the page really written in this language (not a stub)? */
+export const isTranslated = (page: PageDef, language: Language): boolean =>
+  !page.untranslated?.includes(language);
 
 /** Every page of the site, in nav order. The one source of URLs. */
 export const PAGES: readonly PageDef[] = [
@@ -25,41 +35,77 @@ export const PAGES: readonly PageDef[] = [
     slug: "guides/server-sign-in",
     group: "guides",
     ready: true,
+    untranslated: ["fr"],
   },
   {
     id: "sign-in-methods",
     slug: "guides/sign-in-methods",
     group: "guides",
     ready: true,
+    untranslated: ["fr"],
   },
-  { id: "password", slug: "guides/password", group: "guides", ready: true },
-  { id: "magic-link", slug: "guides/magic-link", group: "guides", ready: true },
+  {
+    id: "password",
+    slug: "guides/password",
+    group: "guides",
+    ready: true,
+    untranslated: ["fr"],
+  },
+  {
+    id: "magic-link",
+    slug: "guides/magic-link",
+    group: "guides",
+    ready: true,
+    untranslated: ["fr"],
+  },
   {
     id: "protect-api",
     slug: "guides/protect-your-api",
     group: "guides",
     ready: true,
+    untranslated: ["fr"],
   },
   {
     id: "machine",
     slug: "guides/machine-to-machine",
     group: "guides",
     ready: true,
+    untranslated: ["fr"],
   },
-  { id: "devices", slug: "guides/devices", group: "guides", ready: true },
+  {
+    id: "devices",
+    slug: "guides/devices",
+    group: "guides",
+    ready: true,
+    untranslated: ["fr"],
+  },
   {
     id: "exchange",
     slug: "guides/token-exchange",
     group: "guides",
     ready: true,
+    untranslated: ["fr"],
   },
-  { id: "mcp", slug: "guides/mcp", group: "guides", ready: true },
-  { id: "sign-out", slug: "guides/sign-out", group: "guides", ready: true },
+  {
+    id: "mcp",
+    slug: "guides/mcp",
+    group: "guides",
+    ready: true,
+    untranslated: ["fr"],
+  },
+  {
+    id: "sign-out",
+    slug: "guides/sign-out",
+    group: "guides",
+    ready: true,
+    untranslated: ["fr"],
+  },
   {
     id: "migrate-from-janus",
     slug: "guides/migrate-from-janus",
     group: "guides",
     ready: true,
+    untranslated: ["fr"],
   },
   {
     id: "discovery",

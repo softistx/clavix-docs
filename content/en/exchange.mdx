@@ -4,6 +4,8 @@ export const updated = "2026-12-16";
 
 A service or an agent holds a user's access token and needs a token for another API, acting for that user. It exchanges the one for the other at `/token`. The grant is served on every tenant host, for confidential clients only.
 
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
 ## Register the client and give it rules
 
 Register a confidential client with the `TOKEN_EXCHANGE` grant, then give it rules:

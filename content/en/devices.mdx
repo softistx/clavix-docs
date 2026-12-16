@@ -4,6 +4,8 @@ export const updated = "2026-12-16";
 
 For a client that cannot show a browser or take typing (a TV, a CLI, a kiosk): it shows a short code, and the user approves it on a phone or laptop. This is RFC 8628, served on every tenant host.
 
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
 ## Register a device client
 
 In the console, create a public client with the `DEVICE_CODE` grant; add `REFRESH_TOKEN` for a refresh token. `redirectUris` may be empty.

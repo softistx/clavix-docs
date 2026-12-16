@@ -33,7 +33,7 @@ browser ── session cookie ──> BFF (React Router)        OIDC client: cla
 
 ## What your administrator gives you
 
-A confidential client with PAR and DPoP required, its redirect URIs and the API resource with its scopes (see [Sign in from your server](/en/guides/server-sign-in)), the issuer, and the secrets as files. Your containers read them from their environment settings.
+A confidential client with PAR and DPoP required, its redirect URIs and the API resource with its scopes (see [Sign in from your server](/en/guides/server-sign-in)), the issuer and the client secret.
 
 ## Wire the API
 
@@ -42,7 +42,7 @@ bun add @softistx/alxia-clavix zod
 ```
 
 ```ts
-// src/config/clavix.ts
+// src/config/clavix.ts (schematic: `redis` and `users` are your application's own)
 import { clavixResource } from "@softistx/alxia-clavix";
 import { clavixEnv } from "@softistx/alxia-clavix/env";
 import { redisDpopReplayStore } from "@softistx/alxia-redis";
@@ -64,6 +64,7 @@ export const resource = clavixResource({
 ```
 
 ```ts
+// Schematic: `alxia`, `health` and `resource` are your application's own.
 alxia()
   .plugin(health({ checks: { clavix: resource.ready } }))
   .use(resource.viewer); // routes read `viewer`

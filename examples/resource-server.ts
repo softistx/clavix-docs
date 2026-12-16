@@ -7,6 +7,7 @@ import {
   type JWTVerifyGetKey,
   jwtVerify,
 } from "jose";
+import { verifyDpopProof } from "./dpop";
 
 /** What the resource server knows about Clavix: the tenant's issuer and its own Resource URI. */
 export interface Trust {
@@ -30,12 +31,12 @@ export async function discover(issuer: string): Promise<{ jwksUri: string }> {
   // The document must name the issuer you asked for.
   if (
     !isRecord(document) ||
-    document["issuer"] !== issuer ||
-    typeof document["jwks_uri"] !== "string"
+    document.issuer !== issuer ||
+    typeof document.jwks_uri !== "string"
   ) {
     throw new Error("discovery names another issuer or no jwks_uri");
   }
-  return { jwksUri: document["jwks_uri"] };
+  return { jwksUri: document.jwks_uri };
 }
 
 /** The keys of the issuer: fetched on demand, cached, refetched when a `kid` is unknown. */
@@ -61,9 +62,9 @@ export async function verifyAccessToken(
   });
   if (payload.sub === undefined)
     throw new errors.JWTInvalid("the token has no sub");
-  if (scheme === "Bearer" && payload["cnf"] !== undefined)
+  if (scheme === "Bearer" && payload.cnf !== undefined)
     throw new errors.JWTInvalid("a DPoP-bound token is not a Bearer token");
-  if (scheme === "DPoP" && payload["cnf"] === undefined)
+  if (scheme === "DPoP" && payload.cnf === undefined)
     throw new errors.JWTInvalid("the token is not DPoP-bound");
   return payload;
 }
@@ -86,18 +87,18 @@ const strings = (value: unknown): string[] =>
 /** Step 3: what a route needs to decide, read from the verified claims. */
 export function principalOf(payload: JWTPayload) {
   const scopes =
-    typeof payload["scope"] === "string"
-      ? payload["scope"].split(" ").filter(Boolean)
+    typeof payload.scope === "string"
+      ? payload.scope.split(" ").filter(Boolean)
       : [];
   return {
     id: payload.sub ?? "",
     // A client_credentials token has the client id as `sub` and no roles.
-    kind: payload.sub === payload["client_id"] ? "client" : "user",
+    kind: payload.sub === payload.client_id ? "client" : "user",
     scopes,
-    roles: strings(payload["roles"]),
+    roles: strings(payload.roles),
     // Absent when the Resource does not enforce RBAC: then `scope` alone decides.
-    permissions: Array.isArray(payload["permissions"])
-      ? strings(payload["permissions"])
+    permissions: Array.isArray(payload.permissions)
+      ? strings(payload.permissions)
       : undefined,
   };
 }
@@ -142,37 +143,76 @@ export function failure(error: unknown, scheme: Scheme = "Bearer"): Response {
   throw error;
 }
 
-/** Step 5: the HTTP edge. 401 for a missing or bad token, 403 for a refusal, else your code. */
+/** Where a proof is checked: your public origin, and a store shared by every instance. */
+export interface DpopSupport {
+  /** The origin clients call, e.g. `https://api.example.com`: never read from the request's Host. */
+  origin: string;
+  /** True the first time it sees a proof id. This example sends no `DPoP-Nonce`. */
+  firstUse: (jti: string, ttlSeconds: number) => Promise<boolean>;
+}
+
+const unauthorized = (value: string) =>
+  new Response(null, { status: 401, headers: { "www-authenticate": value } });
+
+/** Step 5: the HTTP edge. 401 for a missing or bad token or proof, 403 for a refusal, else your code. */
 export const handler =
-  (keys: JWTVerifyGetKey, trust: Trust) =>
+  (keys: JWTVerifyGetKey, trust: Trust, dpop: DpopSupport) =>
   async (request: Request): Promise<Response> => {
-    const match = /^Bearer (\S+)$/i.exec(
+    const match = /^(Bearer|DPoP) (\S+)$/i.exec(
       request.headers.get("authorization") ?? "",
     );
-    if (match?.[1] === undefined) {
-      return new Response(null, {
-        status: 401,
-        headers: { "www-authenticate": "Bearer" },
-      });
+    const token = match?.[2];
+    if (match?.[1] === undefined || token === undefined) {
+      return unauthorized('Bearer realm="api", DPoP algs="ES256 EdDSA"');
     }
+    const scheme: Scheme =
+      match[1].toLowerCase() === "dpop" ? "DPoP" : "Bearer";
+    let payload: JWTPayload;
     try {
-      const payload = await verifyAccessToken(match[1], keys, trust);
-      if (!can(principalOf(payload), "invoices:read")) {
-        return Response.json(
-          { error: "forbidden" },
-          {
-            status: 403,
-            headers: {
-              "www-authenticate": challenge(
-                "insufficient_scope",
-                "invoices:read",
-              ),
-            },
-          },
-        );
-      }
-      return Response.json({ invoices: [] }); // your route runs here
+      payload = await verifyAccessToken(token, keys, trust, scheme);
     } catch (error) {
-      return failure(error);
+      return failure(error, scheme);
     }
+    if (scheme === "DPoP") {
+      try {
+        await verifyDpopProof(
+          {
+            method: request.method,
+            // The public origin plus the path only: a request line such as `//host/x` never moves the host.
+            url: `${dpop.origin}${new URL(request.url).pathname}`,
+            token,
+            proof: request.headers.get("dpop") ?? "",
+            jkt: (payload.cnf as { jkt?: string } | undefined)?.jkt,
+          },
+          dpop.firstUse,
+        );
+      } catch (error) {
+        if (error instanceof errors.JOSEError) {
+          return unauthorized(
+            challenge("invalid_dpop_proof", undefined, "DPoP"),
+          );
+        }
+        // Your jti store is down: not the caller's fault.
+        return new Response(null, {
+          status: 503,
+          headers: { "retry-after": "5" },
+        });
+      }
+    }
+    if (!can(principalOf(payload), "invoices:read")) {
+      return Response.json(
+        { error: "forbidden" },
+        {
+          status: 403,
+          headers: {
+            "www-authenticate": challenge(
+              "insufficient_scope",
+              "invoices:read",
+              scheme,
+            ),
+          },
+        },
+      );
+    }
+    return Response.json({ invoices: [] }); // your route runs here
   };

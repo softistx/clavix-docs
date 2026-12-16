@@ -4,6 +4,8 @@ export const updated = "2026-12-16";
 
 Each tenant chooses how its users sign in: which methods its hosted sign-in page offers, and which social providers, each with the tenant's own app (client id and secret). A tenant admin sets the policy on the console API; the hosted pages read what to offer on the tenant's host.
 
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
 ## Defaults
 
 | Method       | New tenant | Notes                                                |
@@ -172,7 +174,6 @@ A challenge allows five attempts, shared by the code and the passkey: a wrong co
 | `FORBIDDEN`                   |      | the caller lacks the permission on that tenant                                             |
 | `CONFLICT`                    | 409  | other changes to the tenant kept winning; nothing stored, read and retry                   |
 | `NO_SIGN_IN_METHOD`           | 409  | the change would leave no enabled method and no enabled provider                           |
-| `PLATFORM_FIRST_PARTY_METHOD` | 409  | the change would leave the platform tenant with neither `PASSKEY` nor `EMAIL_CODE`         |
 | `SOCIAL_SECRET_REQUIRED`      | 400  | a provider set for the first time without `clientSecret`                                   |
 | `BAD_USER_INPUT`              | 400  | a type given twice; a new provider without `clientId`; an empty or over 512-character value |
 | `SECOND_FACTOR_DISABLED`      | 403  | `enrollSecondFactor` or `activateSecondFactor` while the tenant's `mfa.totp` is off        |

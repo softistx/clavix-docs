@@ -43,6 +43,15 @@ Then add the scopes your API defines (`createScope(tenantId, input: { name: "inv
 - The resource's `uri` is the `aud` of the tokens meant for your API, and its scopes are what the client may ask for.
 - A tenant can also require PAR and DPoP for every client through its OAuth policy (`updateOAuthPolicy`).
 
+## Run console operations
+
+The GraphQL operations in these guides (`createClient`, `updateResource` and the like) belong to the console API. There are two ways to run them.
+
+- **The console.** Sign in at `https://console.clavixid.com`: every operation has a screen, and it is the way to go for a one-off setup.
+- **The console API.** `POST https://console.clavixid.com/console/graphql` with `Authorization: Bearer <access token>` (or `DPoP`, with its proof). It accepts only an access token of a user signed in to the console itself, for the console's own resource. A token of one of your own clients, a client credentials token or a token obtained by token exchange is refused with a plain `401`.
+
+Every call runs with the rights that user holds on the tenant, as in the console, and needs a verified e-mail. There is no service credential for the console API. To provision users from a back end, use the [machine users API](/en/guides/machine-to-machine#the-machine-users-api); to let an agent drive the console, see [MCP servers](/en/guides/mcp#driving-the-console-from-an-agent).
+
 ## Sign the user in from your server
 
 The browser never holds a token: a server component of your application starts the flow, receives the code, exchanges it and keeps the tokens. With `@softistx/alxia-react-router`:

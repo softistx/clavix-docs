@@ -4,6 +4,8 @@ export const updated = "2026-12-16";
 
 Each tenant's discovery document (`/.well-known/openid-configuration`) announces `end_session_endpoint`, for example `https://example.clavixid.com/end-session`. It implements OpenID Connect RP-Initiated Logout 1.0, so your application can end the user's Clavix session when the user signs out of your application.
 
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
 ## Register where the browser may come back
 
 A client lists the URIs it accepts after a logout. They are matched exactly (scheme, host, path, query, trailing slash), follow the redirect URI rules (HTTPS, no fragment, `http` only on loopback) and number at most 10. A refused URI is `BAD_USER_INPUT` whose `extensions.field` is the offending path, such as `postLogoutRedirectUris.0`.

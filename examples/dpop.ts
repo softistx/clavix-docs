@@ -68,11 +68,11 @@ export async function verifyDpopProof(
     clockTolerance: 5,
     requiredClaims: ["htm", "htu", "iat", "jti", "ath"],
   });
-  if (payload["htm"] !== request.method) throw mismatch(payload, "htm");
-  const htu = htuOf(payload["htu"]);
+  if (payload.htm !== request.method) throw mismatch(payload, "htm");
+  const htu = htuOf(payload.htu);
   if (htu === undefined || htu !== htuOf(request.url))
     throw mismatch(payload, "htu");
-  if (payload["ath"] !== (await athOf(request.token)))
+  if (payload.ath !== (await athOf(request.token)))
     throw mismatch(payload, "ath");
   // The token is bound to the key that signed the proof, not to any key.
   const { jwk } = decodeProtectedHeader(request.proof);

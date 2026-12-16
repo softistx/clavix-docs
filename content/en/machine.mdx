@@ -4,6 +4,8 @@ export const updated = "2026-12-16";
 
 For a back end that calls an API as itself, with no user: a worker, a cron job, a service. This is the client credentials grant (RFC 6749 section 4.4), served on the tenant's `/token`. The token's `sub` is the client id; it carries no refresh token, no ID token and no `roles` claim.
 
+The console operations below run as described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
 The grant is opt-in at three levels, and all three are needed:
 
 1. **The resource** opts in (`allowClientCredentials`, off by default). A tenant whose resources have not opted in answers `unsupported_grant_type`.
@@ -149,7 +151,7 @@ curl -s https://example.clavixid.com/machine/graphql \
 ### What it enforces
 
 - The token's tenant is the only tenant it acts on. The host selects the tenant, and that tenant's own server checks the signature, the issuer and the audience; a token of another tenant is 401. A `tenantId` argument that names another tenant is `FORBIDDEN` (403).
-- A user token, a token without the scope (`insufficient_scope`) and a token for another audience are refused. The platform tenant has no machine API.
+- A user token, a token without the scope (`insufficient_scope`) and a token for another audience are refused.
 - Call the issuer's own host: the audience and a DPoP proof's `htu` both come from the tenant's `issuer`. A call on another host of the tenant (an alias, a custom domain that is not the issuer) is a 401. After a change of the tenant's primary domain the issuer changes: store the machine audience as a resource again, then ask for new tokens.
 - Both schemes are accepted: `Authorization: Bearer <token>`, or `Authorization: DPoP <token>` with a `DPoP` proof when the client's tokens are DPoP-bound (a bound token sent as a plain Bearer is refused, 401).
 - **`user(email:)` and `user(id:)` read one user** (scope `clavix:users.read`, give exactly one argument): the id, `active` (false once disabled), `emailVerified`, the address, the creation date and `picture`, or `null` when the tenant has no such account. An address finds only the account whose own login is that address, in any case, and never a user of another tenant. It takes no import lock and cannot mark an address verified. The scopes are separate: a `clavix:users` token cannot read, and a `clavix:users.read` token cannot write (403 `FORBIDDEN` per operation; `machine` answers both).
