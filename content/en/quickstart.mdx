@@ -1,0 +1,319 @@
+export const description =
+  "From nothing to a signed-in user in about ten minutes: register a client, sign in from your server with PAR, DPoP and PKCE, read the user, sign out.";
+export const updated = "2026-12-16";
+
+This quickstart takes an application from nothing to a user signed in through Clavix. Your server starts the flow, so the browser never holds a token. It uses the strongest defaults: pushed authorization requests (PAR, RFC 9126), DPoP-bound tokens (RFC 9449) and the authorization code flow with PKCE (RFC 7636).
+
+## What you need
+
+- A Clavix tenant. Its issuer is `https://example.clavixid.com`, where `example` stands for your tenant's slug. Use your own throughout.
+- A web application on a server runtime. The examples use [`@softistx/alxia-react-router`](https://www.npmjs.com/package/@softistx/alxia-react-router) on Bun, which holds the whole flow; any other back end does the same requests, shown below as `curl`.
+- Your application's public origin. The examples use `https://app.example.com`. For local work, `http` is accepted on a loopback address only.
+
+```bash
+bun add @softistx/alxia-react-router jose
+```
+
+## Register the client
+
+A client is your application, as Clavix knows it. Register a confidential one that requires PAR and DPoP, with the redirect URI the browser comes back to and the page it lands on after a sign-out. Sign in at `https://console.clavixid.com`, open your tenant and create the client there. The same operation exists in the console GraphQL API; both ways are described in [Run console operations](/en/guides/server-sign-in#run-console-operations).
+
+```graphql
+mutation ($tenantId: ID!) {
+  createClient(
+    tenantId: $tenantId
+    input: {
+      name: "Quickstart app"
+      type: CONFIDENTIAL
+      redirectUris: ["https://app.example.com/auth/callback"]
+      postLogoutRedirectUris: ["https://app.example.com/signed-out"]
+      requirePushedAuthorizationRequests: true
+      dpopBoundAccessTokens: true
+    }
+  ) {
+    client {
+      id
+    }
+    clientSecret
+  }
+}
+```
+
+Keep two values: the client's `id` and its `clientSecret`, which is shown once. Put them in your secret store, never in the repository.
+
+- Redirect URIs are matched exactly, scheme, host, path and query. List the callback of every environment. (A native app's `http` loopback address, `127.0.0.1` or `[::1]`, may use any port: RFC 8252.)
+- `https://app.example.com/signed-out` is where the browser lands after a sign-out. It is matched exactly as well.
+
+## Sign the user in
+
+The flow has four requests: push the authorization request, send the browser to authorize, receive the code on your callback, exchange it for tokens. The package makes all four for you.
+
+### Configure the client and add three routes
+
+```ts filename="app/oidc.server.ts"
+import { oidcClient } from "@softistx/alxia-react-router/oidc";
+
+export const oidc = oidcClient({
+  issuer: "https://example.clavixid.com",
+  clientId: process.env.CLIENT_ID!,
+  clientSecret: process.env.CLIENT_SECRET!,
+  redirectUri: "https://app.example.com/auth/callback",
+  postLogoutRedirectUri: "https://app.example.com/signed-out",
+  scopes: ["openid", "profile", "email", "offline_access"],
+  par: "always", // push the authorization request to /par
+  dpop: {}, // a key per sign-in; proofs on the token requests
+  revokeOnLogout: true, // revoke the tokens at sign-out
+  secret: process.env.SESSION_SECRET!, // 32 characters or more, from your secret store
+  secure: process.env.NODE_ENV === "production", // `__Host-` cookies when true
+  name: "app-session",
+  signInPath: "/auth/sign-in",
+});
+```
+
+Each route is one file:
+
+```ts filename="app/routes/auth.sign-in.ts"
+import { signInRoute } from "@softistx/alxia-react-router/oidc";
+import { oidc } from "../oidc.server";
+
+export const loader = signInRoute(oidc).loader;
+```
+
+```ts filename="app/routes/auth.callback.ts"
+import { callbackRoute } from "@softistx/alxia-react-router/oidc";
+import { oidc } from "../oidc.server";
+
+export const loader = callbackRoute(oidc, {
+  errorPath: "/sign-in/failed",
+}).loader;
+```
+
+```ts filename="app/routes/sign-out.ts"
+import { signOutRoute } from "@softistx/alxia-react-router/oidc";
+import { oidc } from "../oidc.server";
+
+const route = signOutRoute(oidc);
+export const action = route.action;
+export const loader = route.loader;
+```
+
+A refused sign-in (a cancelled consent, a stale link) redirects to `/sign-in/failed?sign-in-error=<code>`: that page is yours to draw.
+
+A link to `/auth/sign-in?next=/dashboard` now signs the user in and brings them back to `/dashboard`. The package keeps the PKCE verifier, `state` and `nonce` in a sealed, short-lived cookie, checks them on the way back, validates the ID token against the tenant's keys and seals the tokens in the session cookie, along with the DPoP key.
+
+If Clavix is your application's only way in, `@softistx/alxia-react-router/clavix` is this same client with the Clavix profile already set (PAR, DPoP, the routes and the refusal pages). The steps here stay the same.
+
+### What goes over the wire
+
+Behind the three routes are three requests and the checks that follow. You do not write them with the package, but a back end on another stack does, and reading them makes every refusal easier to understand. In each pair, the `curl` tab is the raw request and the other tab is the same call in TypeScript. The TypeScript is compiled with this site, so it stays true to the packages it uses.
+
+A confidential client authenticates with HTTP Basic (`client_secret_basic`): a `client_secret` in the body is refused. A public client sends `client_id` in the body, with no secret.
+
+**1. Push the authorization request** to the [PAR endpoint](/en/reference/par). The answer is `201` with a `request_uri`, valid for a short time and for one use. `code_challenge` is the base64url SHA-256 of a random verifier you keep for step 3.
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://example.clavixid.com/par \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d response_type=code \
+  -d redirect_uri=https://app.example.com/auth/callback \
+  -d "scope=openid profile email offline_access" \
+  -d state=$STATE \
+  -d nonce=$NONCE \
+  -d code_challenge=$CODE_CHALLENGE \
+  -d code_challenge_method=S256
+# {"request_uri":"urn:ietf:params:oauth:request_uri:...","expires_in":...}
+```
+
+```ts fetch
+async function push(
+  client: Client,
+  state: string,
+  nonce: string,
+  verifier: string,
+): Promise<string> {
+  const response = await fetch(`${client.issuer}/par`, {
+    method: "POST",
+    headers: {
+      authorization: basic(client), // Basic base64(client_id:client_secret)
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      response_type: "code",
+      redirect_uri: client.redirectUri,
+      scope: "openid profile email offline_access",
+      state,
+      nonce,
+      code_challenge: await challengeOf(verifier), // base64url(SHA-256(verifier))
+      code_challenge_method: "S256",
+    }),
+  });
+  if (response.status !== 201)
+    throw new Error(`PAR answered ${response.status}`);
+  const { request_uri } = await response.json();
+  return request_uri;
+}
+```
+
+</CodeGroup>
+
+**2. Send the browser to [authorize](/en/reference/authorize).** The request itself stays at Clavix; the address carries only the client and the reference. The user signs in there, then the browser comes back to your redirect URI with `code` and `state`. Check that `state` is the one you sent (step 4).
+
+```text
+https://example.clavixid.com/authorize?client_id=CLIENT_ID&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A...
+```
+
+**3. Exchange the code** at the [token endpoint](/en/reference/token), with the PKCE verifier and a DPoP proof. The first request of a session is answered `400 use_dpop_nonce` with a `DPoP-Nonce` header: sign a new proof with that nonce and send the request again once. The code is not spent by the refused request.
+
+<CodeGroup>
+
+```bash curl
+# $PROOF is a DPoP proof JWT (typ dpop+jwt, htm POST, htu the URL below), signed with your key.
+curl -s -X POST https://example.clavixid.com/token \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -H "DPoP: $PROOF" \
+  -d grant_type=authorization_code \
+  -d code=$CODE \
+  -d redirect_uri=https://app.example.com/auth/callback \
+  -d code_verifier=$CODE_VERIFIER
+# {"access_token":"...","token_type":"DPoP","expires_in":...,"id_token":"...","refresh_token":"..."}
+```
+
+```ts fetch
+import {
+  generateDpopKey,
+  signDpopProof,
+} from "@softistx/alxia-react-router/oidc";
+
+async function exchange(client: Client, code: string, verifier: string) {
+  const key = await generateDpopKey(); // one key per sign-in, kept with the session
+
+  let nonce: string | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const proof = await signDpopProof(key, {
+      method: "POST",
+      url: `${client.issuer}/token`,
+      nonce,
+    });
+    const response = await fetch(`${client.issuer}/token`, {
+      method: "POST",
+      headers: {
+        authorization: basic(client),
+        "content-type": "application/x-www-form-urlencoded",
+        dpop: proof,
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: client.redirectUri,
+        code_verifier: verifier,
+      }),
+    });
+    nonce = response.headers.get("dpop-nonce") ?? undefined;
+    if (response.ok) return await response.json(); // access_token, id_token, ...
+    if (nonce === undefined)
+      throw new Error(`token answered ${response.status}`);
+  }
+  throw new Error("the DPoP nonce was refused twice");
+}
+```
+
+</CodeGroup>
+
+The access token is bound to the key that signed the proof. Sent without a proof of that key, it is refused.
+
+**4. Check the answer before you trust it.** The redirect's `state` must be the one you sent at step 1, and the ID token is a signed claim you verify yourself: its signature against the tenant's keys (the `jwks_uri` of [discovery](/en/reference/discovery)), its `iss` (your issuer), its `aud` (your `client_id`), its algorithm (`ES256`) and its `exp`, then its `nonce`, which must be the one you sent. A token that fails any of these is not a sign-in.
+
+```ts fetch
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+async function verifySignIn(
+  client: Client,
+  saved: Saved,
+  returned: URLSearchParams,
+  idToken: string,
+) {
+  if (returned.get("state") !== saved.state) throw new Error("state mismatch");
+
+  const keys = createRemoteJWKSet(new URL(`${client.issuer}/jwks.json`));
+  const { payload } = await jwtVerify(idToken, keys, {
+    issuer: client.issuer,
+    audience: client.clientId,
+    algorithms: ["ES256"],
+  });
+  if (payload.nonce !== saved.nonce) throw new Error("nonce mismatch");
+  return payload; // `sub` is the user's stable id
+}
+```
+
+`jwtVerify` of [`jose`](https://www.npmjs.com/package/jose) checks the signature, `iss`, `aud`, the algorithm and `exp` in one call; the `state` and the `nonce` are yours to compare. The package does all of it in the three routes above.
+
+## Read the user
+
+The ID token already carries who signed in: `sub` is the user's stable id, and the `profile` and `email` scopes add `name`, `picture`, `email` and `email_verified`. The package validated it for you, and its claims are on the signed-in user.
+
+```ts filename="app/routes/me.ts"
+import { oidc } from "../oidc.server";
+
+export async function loader({ request }: { request: Request }) {
+  // Redirects to the sign-in route when nobody is signed in.
+  const user = await oidc.requireOidcUser(request);
+  const { sub, name, email, picture } = user.claims;
+  // `headers` holds a Set-Cookie when the tokens were just refreshed: always send it.
+  return Response.json(
+    { sub, name, email, picture },
+    { headers: user.headers },
+  );
+}
+```
+
+Key your own records on `sub`: it never changes, unlike an email address. Clavix signs the user in; your application keeps its own data.
+
+To read the claims again at the issuer, call the [userinfo endpoint](/en/reference/userinfo) with the access token. It is bound to the key, so the call carries `Authorization: DPoP` and a proof whose `ath` is the token's hash.
+
+<CodeGroup>
+
+```bash curl
+# $PROOF: a DPoP proof (htm GET, htu the URL below, ath = base64url SHA-256 of the access token).
+curl -s https://example.clavixid.com/userinfo \
+  -H "Authorization: DPoP $ACCESS_TOKEN" \
+  -H "DPoP: $PROOF"
+# {"sub":"...","name":"...","email":"...","email_verified":true,"roles":[...]}
+```
+
+```ts fetch
+import { dpopFetch } from "@softistx/alxia-react-router/oidc";
+
+const user = await oidc.requireOidcUser(request);
+// Signs the proof, retries once on a new nonce and refreshes the token when due.
+const response = await dpopFetch(
+  oidc,
+  user,
+)("https://example.clavixid.com/userinfo");
+const claims = await response.json();
+```
+
+</CodeGroup>
+
+## Sign out
+
+Sign-out is a `POST` from your application, so a link or an image cannot sign a user out. The route you added clears the session cookie, [revokes](/en/reference/revoke) the refresh and access tokens, then sends the browser to Clavix's [`end_session_endpoint`](/en/reference/end-session) with the ID token as `id_token_hint`. Clavix ends its own session and brings the browser back to the post-logout address you registered.
+
+```tsx schematic
+<form method="post" action="/sign-out">
+  <button type="submit">Sign out</button>
+</form>
+```
+
+A failure to revoke never blocks the sign-out. See [Sign out](/en/guides/sign-out) for the endpoint's refusals and back-channel logout.
+
+## Next steps
+
+- [Add Clavix to an application](/en/guides/server-sign-in): the full guide, with the API resource, scopes and the DPoP details.
+- [Protect your API](/en/guides/protect-your-api): verify the access token on your own API, so the BFF can call it as the user.
+- [Sign out](/en/guides/sign-out): post-logout addresses, the confirmation page and back-channel logout.
+- [Machine-to-machine](/en/guides/machine-to-machine): tokens for a back end with no user.
+
+> [!NOTE]
+> `example.clavixid.com` and `app.example.com` are examples: `example` stands for your tenant's slug. Use the issuer of your own tenant and your application's origin. Every endpoint above has its page in the protocol reference, starting with [discovery](/en/reference/discovery), which lists them all.

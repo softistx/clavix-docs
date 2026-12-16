@@ -1,0 +1,124 @@
+export const description =
+  "The device authorization endpoint (RFC 8628): ask for a device code and a user code, then poll the token endpoint.";
+export const updated = "2026-12-16";
+
+<ApiEndpoint method="POST" path="/device_authorization">
+  Device authorization request. Client authentication as at the token endpoint: `client_id` in the body for a public client, client_secret_basic for a confidential one.
+</ApiEndpoint>
+
+The first step of the device flow, for a TV, a CLI or a kiosk. The [devices guide](/en/guides/devices) explains the whole flow, the client to register and the verification page; this page is the reference. The client must hold the `DEVICE_CODE` grant.
+
+## Request
+
+The body is `application/x-www-form-urlencoded`, at most 16 KiB.
+
+<ParamTable
+  params={[
+    { name: "client_id", type: "string", required: true, description: "The device client." },
+    { name: "scope", type: "string", description: "Space-separated scopes asked." },
+    { name: "resource", type: "string", description: "The API the tokens are for (RFC 8707)." },
+  ]}
+/>
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://example.clavixid.com/device_authorization \
+  -d client_id=living-room-tv \
+  -d scope="openid email"
+```
+
+```ts fetch
+import { ISSUER, type OAuthErrorBody, readJson } from "./reference-common";
+import type { TokenResponse } from "./token";
+
+export interface DeviceAuthorization {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  verification_uri_complete?: string;
+  expires_in: number;
+  interval: number;
+}
+
+export function startDevice(): Promise<DeviceAuthorization> {
+  return fetch(`${ISSUER}/device_authorization`, {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: "living-room-tv",
+      scope: "openid email",
+    }),
+  }).then((response) => readJson<DeviceAuthorization>(response));
+}
+
+/** Polls until the user decides, honouring `interval` and `slow_down`. */
+export async function pollDevice(
+  start: DeviceAuthorization,
+): Promise<TokenResponse> {
+  let interval = start.interval;
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+    const response = await fetch(`${ISSUER}/token`, {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: start.device_code,
+        client_id: "living-room-tv",
+      }),
+    });
+    if (response.ok) return (await response.json()) as TokenResponse;
+    const { error } = (await response.json()) as OAuthErrorBody;
+    if (error === "slow_down") interval += 5;
+    else if (error !== "authorization_pending") throw new Error(error);
+  }
+}
+```
+
+</CodeGroup>
+
+The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers).
+
+## Response
+
+`200`:
+
+```json
+{
+  "device_code": "...",
+  "user_code": "BCDF-GHJK",
+  "verification_uri": "https://example.clavixid.com/device",
+  "verification_uri_complete": "https://example.clavixid.com/device?user_code=BCDF-GHJK",
+  "expires_in": 600,
+  "interval": 5
+}
+```
+
+<ParamTable
+  params={[
+    { name: "device_code", type: "string", description: "Secret: the device sends it to the token endpoint and never shows it." },
+    { name: "user_code", type: "string", description: "The short code the user types, such as BCDF-GHJK." },
+    { name: "verification_uri", type: "string", description: "Where the user enters it." },
+    { name: "verification_uri_complete", type: "string", description: "The same with the code added, for a QR code." },
+    { name: "expires_in", type: "integer", description: "Seconds the codes live: 600." },
+    { name: "interval", type: "integer", description: "Minimum seconds between polls: 5." },
+  ]}
+/>
+
+Poll [`/token`](/en/reference/token) with the device grant until the user decides.
+
+## Errors
+
+| Code | Status | Cause |
+| --- | --- | --- |
+| `invalid_client` | 401 | Unknown client, or a wrong secret. |
+| `invalid_request` | 400 | `client_id` is missing or a parameter is repeated. |
+| `unauthorized_client` | 400 | The client does not hold the `DEVICE_CODE` grant. |
+| `invalid_scope` | 400 | A scope is not offered for the resource. |
+| `invalid_target` | 400 | `resource` is not one the tenant issues tokens for. |
+| `temporarily_unavailable` | 503 | No free user code could be drawn, or the tenant has no signing key. Retry. |
+
+A request that uses `GET` answers `404` with an empty body.
+
+## See also
+
+[Devices](/en/guides/devices), [Token](/en/reference/token).

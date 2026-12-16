@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@softistx/material/styles.css";
+/* The theme is material's built-in lavande (in styles.css), on a flat ground. */
+/* Required: without it, material's classes are never generated and its components render unstyled. */
+@source "../node_modules/@softistx/material/";

@@ -1,0 +1,412 @@
+export const description =
+  "Verify Clavix access tokens on your own API: discovery, signature, claims, scopes and permissions, DPoP proofs and the answers to send.";
+export const updated = "2026-12-16";
+
+A resource server is your own API that accepts Clavix access tokens. Clavix does the sign-in and holds the permission catalogue of your resource (its scopes, roles and the `enforceRbac` flag); your API checks each token and applies its own rules. This guide goes from the discovery document to an allowed and a refused call, with [`jose`](https://www.npmjs.com/package/jose).
+
+An application on an alxia API can use `@softistx/alxia-clavix` instead: it verifies the token and the DPoP proof, and maps the `sub` to your own viewer.
+
+You need the tenant's issuer (for example `https://example.clavixid.com`) and the `uri` of your resource in Clavix, which is the `aud` of every token meant for you. Here `example` stands for your tenant's slug.
+
+```bash
+bun add jose
+```
+
+## Discovery and keys
+
+The discovery document is at `<issuer>/.well-known/openid-configuration` and names the keys (`jwks_uri`). Tokens are signed with ES256.
+
+<CodeGroup>
+
+```bash curl
+curl -s https://example.clavixid.com/.well-known/openid-configuration
+```
+
+```ts discover
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Step 1: read the tenant's discovery document and take its JWKS address. */
+export async function discover(issuer: string): Promise<{ jwksUri: string }> {
+  const response = await fetch(`${issuer}/.well-known/openid-configuration`);
+  if (!response.ok) throw new Error(`discovery answered ${response.status}`);
+  const document: unknown = await response.json();
+  // The document must name the issuer you asked for.
+  if (
+    !isRecord(document) ||
+    document.issuer !== issuer ||
+    typeof document.jwks_uri !== "string"
+  ) {
+    throw new Error("discovery names another issuer or no jwks_uri");
+  }
+  return { jwksUri: document.jwks_uri };
+}
+
+/** The keys of the issuer: fetched on demand, cached, refetched when a `kid` is unknown. */
+export const remoteKeys = (jwksUri: string): JWTVerifyGetKey =>
+  createRemoteJWKSet(new URL(jwksUri));
+```
+
+</CodeGroup>
+
+`createRemoteJWKSet` fetches the keys when first needed, caches them and refetches when a token carries an unknown `kid` (a key rotation). Build it once at start-up, not per request.
+
+## Verify the access token
+
+```ts
+import { errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from "jose";
+
+/** What the resource server knows about Clavix: the tenant's issuer and its own Resource URI. */
+export interface Trust {
+  /** The tenant's issuer, e.g. `https://example.clavixid.com` (no trailing slash). */
+  issuer: string;
+  /** The Resource's `uri` in Clavix: the `aud` every accepted token carries. */
+  resource: string;
+}
+
+/** The `Authorization` scheme a token arrived under. */
+export type Scheme = "Bearer" | "DPoP";
+
+/**
+ * Step 2: verify the access token. Throws a `jose` error when anything is wrong. A token
+ * bound to a key (`cnf`) is valid under `DPoP` only, and a `DPoP` token must be bound.
+ */
+export async function verifyAccessToken(
+  token: string,
+  keys: JWTVerifyGetKey,
+  trust: Trust,
+  scheme: Scheme = "Bearer",
+): Promise<JWTPayload> {
+  const { payload } = await jwtVerify(token, keys, {
+    issuer: trust.issuer,
+    audience: trust.resource,
+    algorithms: ["ES256"],
+    typ: "at+jwt",
+    clockTolerance: 5,
+  });
+  if (payload.sub === undefined)
+    throw new errors.JWTInvalid("the token has no sub");
+  if (scheme === "Bearer" && payload.cnf !== undefined)
+    throw new errors.JWTInvalid("a DPoP-bound token is not a Bearer token");
+  if (scheme === "DPoP" && payload.cnf === undefined)
+    throw new errors.JWTInvalid("the token is not DPoP-bound");
+  return payload;
+}
+```
+
+- `issuer` and `audience` make a token for another tenant or another resource fail.
+- `algorithms` pins ES256, so a token cannot choose a weaker one.
+- `typ: "at+jwt"` (RFC 9068) accepts only access tokens: an ID token signed by the same keys is refused.
+- `clockTolerance` allows a few seconds of drift between the two servers.
+- A token bound to a key (`cnf` in its claims) is refused under the `Bearer` scheme, and a `DPoP` token must carry `cnf`.
+
+Answer a refused token with `401` and a `WWW-Authenticate` header (RFC 6750): `Bearer error="invalid_token"`. An issuer you cannot reach is your `503`, never a `401`: a `401` tells the caller to sign in again.
+
+## Map the claims
+
+The access token carries `scope` (a space-separated string), `roles` (the user's role names) and, when the resource has `enforceRbac` on, `permissions`: the scope names of the resource that the user's roles grant (`[]` for a user with no role). With the flag off the claim is absent. Only access tokens carry it, never an ID token, userinfo or a client credentials token.
+
+```ts
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string")
+    ? value
+    : [];
+
+/** Step 3: what a route needs to decide, read from the verified claims. */
+export function principalOf(payload: JWTPayload) {
+  const scopes =
+    typeof payload.scope === "string"
+      ? payload.scope.split(" ").filter(Boolean)
+      : [];
+  return {
+    id: payload.sub ?? "",
+    // A client_credentials token has the client id as `sub` and no roles.
+    kind: payload.sub === payload.client_id ? "client" : "user",
+    scopes,
+    roles: strings(payload.roles),
+    // Absent when the Resource does not enforce RBAC: then `scope` alone decides.
+    permissions: Array.isArray(payload.permissions)
+      ? strings(payload.permissions)
+      : undefined,
+  };
+}
+
+/** Step 4: a permission holds when it is in `scope` and, if present, in `permissions`. */
+export function can(
+  principal: ReturnType<typeof principalOf>,
+  permission: string,
+): boolean {
+  return (
+    principal.scopes.includes(permission) &&
+    (principal.permissions === undefined ||
+      principal.permissions.includes(permission))
+  );
+}
+```
+
+A client credentials token is a machine token: its `sub` is the client id, and it has no `roles` or `permissions`. Decide its calls on `scope` alone.
+
+**When changes take effect.** `roles` and `permissions` are recomputed on every token issue and refresh. A role or permission that is revoked stays in the access tokens already issued until they expire (15 minutes). A scope rename changes its name in `permissions` at once, so a rule that checks the old name starts refusing: update your rules with the rename.
+
+## Check a request
+
+Put the pieces behind one HTTP edge: `401` for a missing or bad token, `403` with `insufficient_scope` for a refusal, your code otherwise. Its `dpop` argument is your public origin and a store for proof ids, used by the `DPoP` branch (see [DPoP-bound tokens](#dpop-bound-tokens)).
+
+```ts
+/** Where a proof is checked: your public origin, and a store shared by every instance. */
+export interface DpopSupport {
+  /** The origin clients call, e.g. `https://api.example.com`: never read from the request's Host. */
+  origin: string;
+  /** True the first time it sees a proof id. This example sends no `DPoP-Nonce`. */
+  firstUse: (jti: string, ttlSeconds: number) => Promise<boolean>;
+}
+
+const unauthorized = (value: string) =>
+  new Response(null, { status: 401, headers: { "www-authenticate": value } });
+
+/** Step 5: the HTTP edge. 401 for a missing or bad token or proof, 403 for a refusal, else your code. */
+export const handler =
+  (keys: JWTVerifyGetKey, trust: Trust, dpop: DpopSupport) =>
+  async (request: Request): Promise<Response> => {
+    const match = /^(Bearer|DPoP) (\S+)$/i.exec(
+      request.headers.get("authorization") ?? "",
+    );
+    const token = match?.[2];
+    if (match?.[1] === undefined || token === undefined) {
+      return unauthorized('Bearer realm="api", DPoP algs="ES256 EdDSA"');
+    }
+    const scheme: Scheme =
+      match[1].toLowerCase() === "dpop" ? "DPoP" : "Bearer";
+    let payload: JWTPayload;
+    try {
+      payload = await verifyAccessToken(token, keys, trust, scheme);
+    } catch (error) {
+      return failure(error, scheme);
+    }
+    if (scheme === "DPoP") {
+      try {
+        await verifyDpopProof(
+          {
+            method: request.method,
+            // The public origin plus the path only: a request line such as `//host/x` never moves the host.
+            url: `${dpop.origin}${new URL(request.url).pathname}`,
+            token,
+            proof: request.headers.get("dpop") ?? "",
+            jkt: (payload.cnf as { jkt?: string } | undefined)?.jkt,
+          },
+          dpop.firstUse,
+        );
+      } catch (error) {
+        if (error instanceof errors.JOSEError) {
+          return unauthorized(
+            challenge("invalid_dpop_proof", undefined, "DPoP"),
+          );
+        }
+        // Your jti store is down: not the caller's fault.
+        return new Response(null, {
+          status: 503,
+          headers: { "retry-after": "5" },
+        });
+      }
+    }
+    if (!can(principalOf(payload), "invoices:read")) {
+      return Response.json(
+        { error: "forbidden" },
+        {
+          status: 403,
+          headers: {
+            "www-authenticate": challenge(
+              "insufficient_scope",
+              "invoices:read",
+              scheme,
+            ),
+          },
+        },
+      );
+    }
+    return Response.json({ invoices: [] }); // your route runs here
+  };
+```
+
+`failure` turns a `jose` error into the answer: an expired token, a failed issuer, audience or `typ` check, a bad signature, a malformed token or an unknown key is the caller's `401`; a JWKS request that timed out, answered a non-200 or failed on the network is your `503` with `Retry-After`. Any other error is rethrown on purpose and becomes your server's `500`.
+
+```ts
+/** The `WWW-Authenticate` value of a refused token (RFC 6750). */
+export const challenge = (
+  error: "invalid_token" | "insufficient_scope" | "invalid_dpop_proof",
+  scope?: string,
+  scheme: Scheme = "Bearer",
+) =>
+  scope === undefined
+    ? `${scheme} error="${error}"`
+    : `${scheme} error="${error}", scope="${scope}"`;
+
+/** A token that fails verification is the caller's 401; an issuer you cannot reach is your 503. */
+export function failure(error: unknown, scheme: Scheme = "Bearer"): Response {
+  if (error instanceof errors.JOSEError) {
+    const issuerDown = [
+      "ERR_JWKS_TIMEOUT",
+      "ERR_JWKS_INVALID",
+      "ERR_JOSE_GENERIC",
+    ].includes(error.code);
+    if (issuerDown) {
+      return new Response(null, {
+        status: 503,
+        headers: { "retry-after": "5" },
+      });
+    }
+    return new Response(null, {
+      status: 401,
+      headers: {
+        "www-authenticate": challenge("invalid_token", undefined, scheme),
+      },
+    });
+  }
+  if (error instanceof TypeError) {
+    // A network failure while fetching the keys.
+    return new Response(null, { status: 503, headers: { "retry-after": "5" } });
+  }
+  throw error;
+}
+```
+
+### An allowed call and a refused call
+
+Say Alice holds a role granting `invoices:read` and `invoices:write`, and she asked for the three scopes `invoices:read invoices:write invoices:delete`. Her token's `scope` holds the three, its `permissions` only two.
+
+<CodeGroup>
+
+```bash allowed
+curl -i https://api.example.com/invoices -H "Authorization: Bearer $TOKEN"
+# HTTP/1.1 200 OK
+# {"invoices":[]}
+```
+
+```bash refused
+curl -i -X DELETE https://api.example.com/invoices/42 -H "Authorization: Bearer $TOKEN"
+# HTTP/1.1 403 Forbidden
+# www-authenticate: Bearer error="insufficient_scope", scope="invoices:delete"
+```
+
+</CodeGroup>
+
+`invoices:delete` is in her `scope` but Clavix left it out of her `permissions`, so `can` refuses it. Without a token the answer is `401`; with a forged or expired token, `401` with `Bearer error="invalid_token"`.
+
+## Relations stay in your app
+
+Clavix knows roles and permissions, not who owns which invoice. Relations (this user may read this invoice) stay in your application, keyed on the token's `sub`. Clavix never receives them. A library such as [`@softistx/limix`](https://www.npmjs.com/package/@softistx/limix) can combine permissions and relations in one rules file.
+
+## DPoP-bound tokens
+
+A client registered DPoP-bound sends `Authorization: DPoP <token>` and a `DPoP` header with a proof (RFC 9449). The `handler` above accepts both schemes: under `DPoP` it verifies the JWT as above with the `DPoP` scheme, takes the token's `cnf.jkt`, then calls `verifyDpopProof` on that call's proof:
+
+- exactly one `DPoP` header, a JWT with `typ: dpop+jwt`, an asymmetric `alg` (`ES256` or `EdDSA`) and the public key in its `jwk` header, signed by that key;
+- `htm` is the request's method and `htu` its public URL without the query or fragment; behind a proxy, build it from the public origin and the request's path, never with `new URL(path, origin)`, where a path such as `//attacker.example.com/x` replaces the host; `iat` is recent;
+- `jti` was not seen in that window: a proof is single-use, so keep the ids in a store shared by every instance, with a ttl that covers the whole acceptance window: the maximum age plus the clock tolerance on both sides (60 s + 2 × 5 s = 70 s in the example). A shorter ttl lets a proof be replayed once its `jti` has expired but its `iat` is still accepted, or computes the ttl from the proof's `iat`;
+- `ath` is the base64url SHA-256 of the access token;
+- the token's `cnf.jkt` equals the thumbprint of the proof's key.
+
+A failed token is a `401` with `WWW-Authenticate: DPoP error="invalid_token"`, and a failed proof is a `401` with `DPoP error="invalid_dpop_proof"`, both built by `challenge()`. The example sends no server nonces: if you want them, issue `DPoP-Nonce` values, require the `nonce` claim and answer a missing or stale one with `use_dpop_nonce` and a fresh `DPoP-Nonce` header; the client signs a new proof and retries. Advertise both schemes on a `401` without a token: `WWW-Authenticate: Bearer realm="api", DPoP algs="ES256 EdDSA"`.
+
+```ts
+import {
+  calculateJwkThumbprint,
+  decodeProtectedHeader,
+  EmbeddedJWK,
+  errors,
+  type JWTPayload,
+  jwtVerify,
+} from "jose";
+
+/** What the API knows about one request, to check a DPoP proof against it. */
+export interface DpopRequest {
+  method: string;
+  /** The public URL the client called, query and fragment left out. */
+  url: string;
+  /** The access token, as sent after the `DPoP` scheme. */
+  token: string;
+  /** The value of the single `DPoP` header. */
+  proof: string;
+  /** The `cnf.jkt` claim of the verified access token. */
+  jkt: string | undefined;
+}
+
+/** A URL as RFC 9449 section 4.3 compares it: no query, no fragment. */
+const htuOf = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  try {
+    const { origin, pathname } = new URL(value);
+    return `${origin}${pathname}`;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The base64url SHA-256 of the access token: the proof's `ath` claim. */
+export async function athOf(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
+const mismatch = (payload: JWTPayload, claim: string) =>
+  new errors.JWTClaimValidationFailed(
+    "the proof does not match this call",
+    payload,
+    claim,
+    "check_failed",
+  );
+
+/** A proof is accepted from `iat` up to this age, with `CLOCK_TOLERANCE` of skew either way. */
+const MAX_PROOF_AGE = 60;
+const CLOCK_TOLERANCE = 5;
+/** A `jti` stays remembered for the whole acceptance window: MAX_PROOF_AGE + 2 x CLOCK_TOLERANCE = 70 s. */
+const JTI_TTL = MAX_PROOF_AGE + 2 * CLOCK_TOLERANCE;
+
+/**
+ * Check the proof of one call (RFC 9449 section 4.3 and 7). `firstUse` answers true the
+ * first time it sees a `jti`: back it with a store shared by every instance.
+ */
+export async function verifyDpopProof(
+  request: DpopRequest,
+  firstUse: (jti: string, ttlSeconds: number) => Promise<boolean>,
+): Promise<JWTPayload> {
+  if (request.jkt === undefined)
+    throw new errors.JWTInvalid("the access token is not DPoP-bound");
+  const { payload } = await jwtVerify(request.proof, EmbeddedJWK, {
+    typ: "dpop+jwt",
+    algorithms: ["ES256", "EdDSA"],
+    maxTokenAge: MAX_PROOF_AGE,
+    clockTolerance: CLOCK_TOLERANCE,
+    requiredClaims: ["htm", "htu", "iat", "jti", "ath"],
+  });
+  if (payload.htm !== request.method) throw mismatch(payload, "htm");
+  const htu = htuOf(payload.htu);
+  if (htu === undefined || htu !== htuOf(request.url))
+    throw mismatch(payload, "htu");
+  if (payload.ath !== (await athOf(request.token)))
+    throw mismatch(payload, "ath");
+  // The token is bound to the key that signed the proof, not to any key.
+  const { jwk } = decodeProtectedHeader(request.proof);
+  if (jwk === undefined || request.jkt !== (await calculateJwkThumbprint(jwk)))
+    throw mismatch(payload, "cnf");
+  if (typeof payload.jti !== "string") throw mismatch(payload, "jti");
+  if (!(await firstUse(payload.jti, JTI_TTL)))
+    throw new errors.JWTInvalid("the proof was already used");
+  return payload;
+}
+```
+
+A proof that fails for any `jose` reason is a `401` with `DPoP error="invalid_dpop_proof"`; any other error (your `jti` store down) is a `503` with `Retry-After`, never a `500`.
+
+### WebSocket and upgrade requests
+
+The handshake of a WebSocket is an HTTP `GET`: pass `method: "GET"` and the public `http(s)` URL of the upgrade path (not the `ws(s)` scheme), the token after the `DPoP` scheme and the single `DPoP` header. Verify the JWT first, as for any call. A browser cannot set headers on a WebSocket, so a browser client cannot send the proof there: keep the browser's socket on your application's own server, which holds the token and the key, or register that client Bearer-only. A proof is checked once, at the upgrade, while a connection outlives the token: close it when the token's `exp` passes.
+
+> [!NOTE]
+> `example.clavixid.com` and `api.example.com` are examples. Use your own tenant's issuer and your resource's `uri`.
