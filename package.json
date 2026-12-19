@@ -24,14 +24,14 @@
   "dependencies": {
     "@softistx/alxia": "^0.29.2",
     "@softistx/alxia-language": "^0.4.2",
-    "@softistx/alxia-react-router": "^0.96.1",
+    "@softistx/alxia-react-router": "^0.96.2",
     "@softistx/alxia-secure-headers": "^0.6.2",
-    "@softistx/material": "^3.453.0",
-    "@softistx/material-core": "^0.113.0",
+    "@softistx/material": "^4.6.3",
+    "@softistx/material-core": "^0.116.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-hook-form": "^7.93.0",
-    "react-router": "^8.5.4",
+    "react-hook-form": "^7.94.0",
+    "react-router": "^8.5.5",
     "rehype-slug": "^6.0.0"
   },
   "devDependencies": {
@@ -39,11 +39,11 @@
     "@fortawesome/fontawesome-free": "^7.3.1",
     "@mdx-js/mdx": "^3.1.1",
     "@mdx-js/rollup": "^3.1.1",
-    "@react-router/dev": "^8.5.4",
-    "@softistx/alxia-clavix": "^0.14.0",
+    "@react-router/dev": "^8.5.5",
+    "@softistx/alxia-clavix": "^0.14.1",
     "@softistx/alxia-redis": "^0.10.1",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
@@ -51,7 +51,7 @@
     "happy-dom": "^21.0.4",
     "jose": "^6",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "zod": "^4.6.7"
   }

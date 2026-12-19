@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1.10
 # Bun builds the site, and the image holds build/ alone: alxia's plugin bundles
 # every dependency into build/server/index.js, alxia's server, which runs on
-# Bun with no node_modules. Pinned to the Bun version CI runs (1.4.5); bump both together.
+# Bun with no node_modules. Pinned to the Bun version CI runs (1.5.0); bump both together.
 
 # Every dependency, then react-router build: build/client and
 # build/server/index.js.
-FROM oven/bun:1.4.5 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 COPY package.json bun.lock* bunfig.toml ./
 RUN --mount=type=secret,id=npm_read,env=NPM_SOFTISTX_READ_TOKEN bun install --frozen-lockfile
@@ -17,7 +17,7 @@ RUN bun run build
 # the build left out from the registry at startup, where this fails.
 # The server listens on PORT (3000) and HOST (0.0.0.0). On Alpine: build/ is
 # JavaScript, which runs the same on musl.
-FROM oven/bun:1.4.5-alpine
+FROM oven/bun:1.5.0-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/build ./build
