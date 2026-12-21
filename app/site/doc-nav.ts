@@ -1,4 +1,5 @@
-import type { DocNavItem } from "@softistx/material/components";
+import { Badge, type DocNavItem } from "@softistx/material/components";
+import { createElement } from "react";
 import type { Language } from "./languages";
 import { GROUPS, isTranslated, PAGES, pageHref } from "./pages";
 import { GROUP_TITLES, pageTitle, UI } from "./titles";
@@ -15,7 +16,10 @@ export function docNavItems(language: Language): DocNavItem[] {
         label: pageTitle(page.id, language),
         ...(page.ready && isTranslated(page, language)
           ? { href: pageHref(page, language) }
-          : { disabled: true, badge: UI[language].soon }),
+          : {
+              disabled: true,
+              badge: createElement(Badge, null, UI[language].soon),
+            }),
       }),
     ),
   }));
