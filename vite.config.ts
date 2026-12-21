@@ -5,6 +5,7 @@ import { alxia } from "@softistx/alxia-react-router/vite";
 import { cspAssetsInlineLimit, nxgtMaterial } from "@softistx/material/vite";
 import tailwindcss from "@tailwindcss/vite";
 import rehypeSlug from "rehype-slug";
+import remarkGfm from "remark-gfm";
 import { defineConfig, type Plugin } from "vite";
 import { rehypeFenceMeta } from "./rehype-fence-meta.ts";
 
@@ -28,6 +29,7 @@ function mdxSource(): Plugin {
 function mdxPages(): Plugin {
   const plugin = mdx({
     jsxImportSource: "react",
+    remarkPlugins: [remarkGfm],
     rehypePlugins: [rehypeSlug, rehypeFenceMeta],
   }) as Plugin & {
     transform: (this: unknown, code: string, id: string) => unknown;
