@@ -1,8 +1,9 @@
 declare const process: { env: Record<string, string | undefined> };
 
 import { oidcClient } from "@softistx/alxia-react-router/oidc";
+import { outageAs503 } from "./outage.server";
 
-export const oidc = oidcClient({
+const client = oidcClient({
   issuer: "https://example.clavixid.com",
   clientId: process.env.CLIENT_ID!,
   clientSecret: process.env.CLIENT_SECRET!,
@@ -17,3 +18,5 @@ export const oidc = oidcClient({
   name: "app-session",
   signInPath: "/auth/sign-in",
 });
+
+export const oidc = outageAs503(client);

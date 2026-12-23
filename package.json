@@ -24,7 +24,7 @@
   "dependencies": {
     "@softistx/alxia": "^0.29.2",
     "@softistx/alxia-language": "^0.4.2",
-    "@softistx/alxia-react-router": "^0.101.0",
+    "@softistx/alxia-react-router": "^0.102.0",
     "@softistx/alxia-secure-headers": "^0.6.2",
     "@softistx/material": "^4.24.0",
     "@softistx/material-core": "^0.117.3",

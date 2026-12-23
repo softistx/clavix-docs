@@ -1,6 +1,6 @@
 export const description =
   "Add Clavix to an application: register a client and an API resource, sign users in from your server with PAR, DPoP and PKCE, and verify the tokens on your API.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-23";
 
 This guide wires an application to Clavix as its identity provider, with the strongest defaults: pushed authorization requests (PAR, RFC 9126), DPoP-bound tokens (RFC 9449) and the authorization code flow with PKCE. An application that runs its own embedded janus today follows [Migrate from embedded janus](/en/guides/migrate-from-janus) instead, which also moves its users.
 
@@ -90,6 +90,29 @@ export const oidc = oidcClient({
 - Your API calls send `Authorization: DPoP <access token>` and a `DPoP` header with a fresh proof each time (`htm`, `htu`, `iat`, `jti`, and `ath`, the base64url SHA-256 of the token).
 - Refresh with the refresh token and a proof from the same key; a proof from another key is `invalid_dpop_proof`.
 - Sign-out clears the cookie and revokes the tokens at the issuer; a revocation failure must not block the sign-out. See [Sign out](/en/guides/sign-out).
+
+**When Clavix cannot answer.** You read the signed-in user with `oidc.requireOidcUser(request)`. When the access token has ended and Clavix cannot refresh it (a network error, a 408, a 429 or a 5xx), it throws a transient `OidcError` and keeps the session cookie. Answer `503`: not a `500`, and never a sign-out. Do it once, around the client:
+
+```ts filename="app/outage.server.ts"
+import { type OidcClient, OidcError } from "@softistx/alxia-react-router/oidc";
+
+/** A client whose `requireOidcUser` answers 503 when Clavix cannot refresh an ended session. */
+export function outageAs503(client: OidcClient): OidcClient {
+  return {
+    ...client,
+    async requireOidcUser(request) {
+      try {
+        return await client.requireOidcUser(request);
+      } catch (error) {
+        if (!(error instanceof OidcError) || !error.transient) throw error;
+        throw new Response(null, { status: 503 });
+      }
+    },
+  };
+}
+```
+
+Then export `outageAs503(oidcClient({ ... }))` as your `oidc`, as in the [quickstart](/en/quickstart#configure-the-client-and-add-three-routes).
 
 A BFF that is not React Router does the same steps by hand: push the request to `/par` with the client's authentication, sign the token request, refresh and revoke with a proof of the sign-in's key, retry once on `use_dpop_nonce` with a new `jti`, send `resource` on the authorization request, the code exchange and the refresh, and seal the tokens and the private key in the session cookie.
 

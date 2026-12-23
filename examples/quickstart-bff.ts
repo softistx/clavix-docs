@@ -8,6 +8,7 @@ import {
   signInRoute,
   signOutRoute,
 } from "@softistx/alxia-react-router/oidc";
+import { outageAs503 } from "./quickstart-app/app/outage.server";
 
 /** What the application reads from its environment (never committed). */
 export interface AppEnv {
@@ -25,7 +26,7 @@ export interface AppEnv {
 
 /** Step 3: the relying party, with PAR, DPoP and PKCE (always on). */
 export function createOidc(env: AppEnv): OidcClient {
-  return oidcClient({
+  const client = oidcClient({
     issuer: env.issuer,
     clientId: env.clientId,
     clientSecret: env.clientSecret,
@@ -40,6 +41,7 @@ export function createOidc(env: AppEnv): OidcClient {
     name: "app-session",
     signInPath: "/auth/sign-in",
   });
+  return outageAs503(client);
 }
 
 /** The three route modules: each file of `app/routes/` exports one of these. */
@@ -56,7 +58,7 @@ export async function whoAmI(
   oidc: OidcClient,
   request: Request,
 ): Promise<Response> {
-  // Redirects to the sign-in route when nobody is signed in.
+  // Redirects to the sign-in route when nobody is signed in (503 in an outage).
   const user = await oidc.requireOidcUser(request);
   const { sub, name, email, picture } = user.claims;
   return Response.json(

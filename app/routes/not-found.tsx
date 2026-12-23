@@ -1,4 +1,4 @@
-import { DocEmpty, LinkButton } from "@softistx/material/components";
+import { DocEmpty, Icon, LinkButton } from "@softistx/material/components";
 import { data } from "react-router";
 import { usePageLanguage } from "~/site/language";
 import { pageMeta } from "~/site/page-meta";
@@ -24,6 +24,7 @@ export default function NotFound() {
         action={
           home ? (
             <LinkButton to={pageHref(home, language)} variant="filled">
+              <Icon name="house" aria-hidden />
               {t.home}
             </LinkButton>
           ) : undefined
