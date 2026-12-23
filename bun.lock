@@ -7,7 +7,7 @@
       "dependencies": {
         "@softistx/alxia": "^0.29.2",
         "@softistx/alxia-language": "^0.4.2",
-        "@softistx/alxia-react-router": "^0.101.0",
+        "@softistx/alxia-react-router": "^0.102.0",
         "@softistx/alxia-secure-headers": "^0.6.2",
         "@softistx/material": "^4.24.0",
         "@softistx/material-core": "^0.117.3",
@@ -418,7 +418,7 @@
 
     "@softistx/alxia-language": ["@softistx/alxia-language@0.4.2", "", { "peerDependencies": { "@softistx/alxia": "^0.29.1", "typescript": "^6.0.3 || ^7.0.0" } }, "sha512-lHvCuBZToSsFZNmx6lWc/qMxTrG8/OkPGbuSvEePOjw+vnlTPCl+7/znmLag6HIafl7nYqEuGtbbo/ytQaGsqw=="],
 
-    "@softistx/alxia-react-router": ["@softistx/alxia-react-router@0.101.0", "", { "peerDependencies": { "@softistx/alxia": "^0.29.2", "@softistx/alxia-proxy": "^0.5.2", "@softistx/graphql-client": "^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0", "@softistx/material": "^3.357.0 || ^4.0.0 || ^5.0.0", "isbot": "^5.0.0", "jose": "^6.0.0", "react": "^19.0.0", "react-dom": "^19.0.0", "react-hook-form": "^7.55.0", "react-router": "^8.0.0", "typescript": "^6.0.3 || ^7.0.0", "vite": "^7.0.0 || ^8.0.0", "workbox-core": "^7.0.0", "workbox-expiration": "^7.0.0", "workbox-navigation-preload": "^7.0.0", "workbox-precaching": "^7.0.0", "workbox-routing": "^7.0.0", "workbox-strategies": "^7.0.0" }, "optionalPeers": ["@softistx/alxia-proxy", "@softistx/graphql-client", "@softistx/material", "isbot", "jose", "react", "react-dom", "react-hook-form", "vite", "workbox-core", "workbox-expiration", "workbox-navigation-preload", "workbox-precaching", "workbox-routing", "workbox-strategies"], "bin": { "alxia-react-router": "dist/cli/index.js" } }, "sha512-wmO4blk125ve/DiHwOzKpwtdUnPAutNcXYeoSG8N6VixTt4w6wITQEN7kPfAS19IVV15QJCuZ9s3idkpJbJ4zA=="],
+    "@softistx/alxia-react-router": ["@softistx/alxia-react-router@0.102.0", "", { "peerDependencies": { "@softistx/alxia": "^0.29.2", "@softistx/alxia-proxy": "^0.5.2", "@softistx/graphql-client": "^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0", "@softistx/material": "^3.357.0 || ^4.0.0 || ^5.0.0", "isbot": "^5.0.0", "jose": "^6.0.0", "react": "^19.0.0", "react-dom": "^19.0.0", "react-hook-form": "^7.55.0", "react-router": "^8.0.0", "typescript": "^6.0.3 || ^7.0.0", "vite": "^7.0.0 || ^8.0.0", "workbox-core": "^7.0.0", "workbox-expiration": "^7.0.0", "workbox-navigation-preload": "^7.0.0", "workbox-precaching": "^7.0.0", "workbox-routing": "^7.0.0", "workbox-strategies": "^7.0.0" }, "optionalPeers": ["@softistx/alxia-proxy", "@softistx/graphql-client", "@softistx/material", "isbot", "jose", "react", "react-dom", "react-hook-form", "vite", "workbox-core", "workbox-expiration", "workbox-navigation-preload", "workbox-precaching", "workbox-routing", "workbox-strategies"], "bin": { "alxia-react-router": "dist/cli/index.js" } }, "sha512-xlfdIJ+JhN3xV0Tvt1L+eIcoEFzjMESpBSJIm5pZwpurZEQ9JV5/qLTP83Ymg9w30OnT/jyz7jXTGoKyKbTJpQ=="],
 
     "@softistx/alxia-redis": ["@softistx/alxia-redis@0.10.1", "", { "peerDependencies": { "@softistx/alxia": "^0.29.1", "@softistx/alxia-cache": "^0.4.2", "@softistx/alxia-rate-limit": "^0.7.2", "@softistx/redis": "^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0", "typescript": "^6.0.3 || ^7.0.0", "zod": "^4.6.5" }, "optionalPeers": ["@softistx/alxia-cache", "@softistx/alxia-rate-limit"] }, "sha512-2nVyIQ5pPXOhLg5suoGYwqeS2v0AhITQf53w8IEJZjEB8bJCoXcDL6WbYOfB6qJUppUAEa+5vufmZ2GZbjrHzQ=="],
 

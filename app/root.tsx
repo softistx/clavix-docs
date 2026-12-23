@@ -8,6 +8,7 @@ import {
 import { HydrateLoading, NonceProvider } from "@softistx/material";
 import {
   DocEmpty,
+  Icon,
   IconSpritesProvider,
   LinkButton,
 } from "@softistx/material/components";
@@ -113,6 +114,7 @@ export function ErrorBoundary() {
         action={
           home ? (
             <LinkButton to={pageHref(home, language)} variant="filled">
+              <Icon name="house" aria-hidden />
               {t.home}
             </LinkButton>
           ) : undefined

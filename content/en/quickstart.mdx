@@ -1,6 +1,6 @@
 export const description =
   "From nothing to a signed-in user in about ten minutes: register a client, sign in from your server with PAR, DPoP and PKCE, read the user, sign out.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-23";
 
 This quickstart takes an application from nothing to a user signed in through Clavix. Your server starts the flow, so the browser never holds a token. It uses the strongest defaults: pushed authorization requests (PAR, RFC 9126), DPoP-bound tokens (RFC 9449) and the authorization code flow with PKCE (RFC 7636).
 
@@ -52,8 +52,9 @@ The flow has four requests: push the authorization request, send the browser to 
 
 ```ts filename="app/oidc.server.ts"
 import { oidcClient } from "@softistx/alxia-react-router/oidc";
+import { outageAs503 } from "./outage.server";
 
-export const oidc = oidcClient({
+const client = oidcClient({
   issuer: "https://example.clavixid.com",
   clientId: process.env.CLIENT_ID!,
   clientSecret: process.env.CLIENT_SECRET!,
@@ -68,6 +69,29 @@ export const oidc = oidcClient({
   name: "app-session",
   signInPath: "/auth/sign-in",
 });
+
+export const oidc = outageAs503(client);
+```
+
+`outageAs503` is a small file of yours. When the access token has ended and Clavix cannot refresh it (a network error, a 408, a 429 or a 5xx), `requireOidcUser` throws a transient `OidcError` and keeps the session cookie (`@softistx/alxia-react-router` 0.100 or later). Answer `503` (try again later): not a `500`, and never a sign-out. Wrapping the client once covers every route that calls `requireOidcUser`. A link prefetch after the token has ended gets the same error, since a prefetch never refreshes; the click that follows does.
+
+```ts filename="app/outage.server.ts"
+import { type OidcClient, OidcError } from "@softistx/alxia-react-router/oidc";
+
+/** A client whose `requireOidcUser` answers 503 when Clavix cannot refresh an ended session. */
+export function outageAs503(client: OidcClient): OidcClient {
+  return {
+    ...client,
+    async requireOidcUser(request) {
+      try {
+        return await client.requireOidcUser(request);
+      } catch (error) {
+        if (!(error instanceof OidcError) || !error.transient) throw error;
+        throw new Response(null, { status: 503 });
+      }
+    },
+  };
+}
 ```
 
 Each route is one file:
@@ -257,7 +281,7 @@ The ID token already carries who signed in: `sub` is the user's stable id, and t
 import { oidc } from "../oidc.server";
 
 export async function loader({ request }: { request: Request }) {
-  // Redirects to the sign-in route when nobody is signed in.
+  // Redirects to the sign-in route when nobody is signed in (503 in an outage).
   const user = await oidc.requireOidcUser(request);
   const { sub, name, email, picture } = user.claims;
   // `headers` holds a Set-Cookie when the tokens were just refreshed: always send it.
