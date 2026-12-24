@@ -1,6 +1,6 @@
 export const description =
   "Add Clavix to an application: register a client and an API resource, sign users in from your server with PAR, DPoP and PKCE, and verify the tokens on your API.";
-export const updated = "2026-12-23";
+export const updated = "2026-12-24";
 
 This guide wires an application to Clavix as its identity provider, with the strongest defaults: pushed authorization requests (PAR, RFC 9126), DPoP-bound tokens (RFC 9449) and the authorization code flow with PKCE. An application that runs its own embedded janus today follows [Migrate from embedded janus](/en/guides/migrate-from-janus) instead, which also moves its users.
 
@@ -37,6 +37,8 @@ mutation ($tenantId: ID!) {
 ```
 
 Then add the scopes your API defines (`createScope(tenantId, input: { name: "invoices:read", resourceId })`). A client signing users in may ask for any scope of the resource; `allowedScopes` is the ceiling of a machine client only (see [Machine-to-machine](/en/guides/machine-to-machine)).
+
+If the resource has `enforceRbac` on, a user gets only the scopes their roles allow. A user whose roles allow none of the API scopes asked gets no token, even with `openid`, so asking an API scope at sign-in refuses a user with no role. See [Protect your API](/en/guides/protect-your-api#map-the-claims).
 
 - The client secret is shown once: keep it in your secret store.
 - Redirect URIs are matched exactly. List the callback of every environment.

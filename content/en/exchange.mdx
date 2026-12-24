@@ -1,6 +1,6 @@
 export const description =
   "Trade a user's access token for a token on another API, acting for that user: RFC 8693 token exchange, with the rules a client needs.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 A service or an agent holds a user's access token and needs a token for another API, acting for that user. It exchanges the one for the other at `/token`. The grant is served on every tenant host, for confidential clients only.
 
@@ -104,13 +104,14 @@ const { access_token } = await response.json();
 
 </CodeGroup>
 
-The answer is an access token for `resource`. Scopes only narrow the subject's. It carries `act` (`{ "sub": "agent", "client_id": "agent" }`), shows it in introspection, has no refresh token, and dies with the subject's grant. The mode is always delegation.
+The answer is an access token for `resource`. Scopes only narrow the subject's. It carries `act` (`{ "sub": "agent", "client_id": "agent" }`), shows it in introspection, has no refresh token, and dies with the subject's grant. The mode is always delegation. When `resource` has `enforceRbac` on, the new token holds only what the user's roles allow there.
 
 | Answer                | Meaning                                                                                                                       |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `unauthorized_client` | the client does not list the grant, or is public                                                                              |
 | `access_denied`       | no rules, `resource` not in `targetResources`, or the subject's client neither listed nor an agent covered by `subjectAgents` |
 | `invalid_grant`       | the subject token is unknown, expired, revoked or another tenant's                                                            |
+| `invalid_scope`       | the user's roles allow none of the API scopes asked, on a resource with `enforceRbac`                                         |
 
 ## DPoP
 

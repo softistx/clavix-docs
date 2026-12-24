@@ -1,6 +1,6 @@
 export const description =
   "Fix the errors an integrating developer meets with Clavix: DPoP, PAR, client authentication, grants, scopes, prompts, logout and token verification, each with its cause and a fix.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 Each entry is headed by the error code or message you will see, says when it happens and why, and ends with the fix. Hosts such as `example.clavixid.com` and `app.example.com` are examples: `example` stands for your tenant's slug.
 
@@ -150,7 +150,9 @@ See [Token](/en/reference/token#errors).
 
 **Why:** no scope was asked, a scope is not offered for the `resource` (a resource offers its own scopes plus `openid`, `profile`, `email`, `phone`, `address` and `offline_access`), a scope belongs to another API or is misspelt, or a refresh asks for more than was granted. A `client_credentials` request also fails when the client holds none of the scopes it asked.
 
-**Fix:** ask only scopes of that resource plus the identity scopes, and on a refresh ask the same or fewer.
+On a resource with `enforceRbac`, `/token` also answers `invalid_scope` with `no scope is allowed for this token`. It happens on a code, refresh, device code or token exchange request, when the user's roles allow none of the API scopes asked, for instance after a role was removed. A refused refresh does not use up the refresh token: the same one works again once a role is given back. A code or a device approval is spent.
+
+**Fix:** ask only scopes of that resource plus the identity scopes, and on a refresh ask the same or fewer. For `no scope is allowed for this token`, give the user a role that grants one of the asked scopes, then retry the refresh or start the flow again.
 
 ```text
 scope=openid profile email offline_access invoices:read
@@ -179,7 +181,9 @@ resource=https://api.example.com
 
 **Why:** the user refused the request on the consent screen, or declined on the device's page. For a token exchange, the client's rules do not allow it: the `resource` is not among its targets, or the subject token's client is not an accepted source.
 
-**Fix:** treat a refusal as a normal outcome and show a way to try again. For a token exchange, fix the client's rules (see [Token exchange](/en/guides/token-exchange)).
+On a resource with `enforceRbac`, a redirect also carries `access_denied` when the request asked for scopes that need a role and the user's roles allow none of them, even with `openid`. The `error_description` is the same as for a click on "Deny": your client is not told why. On the device page, the user is told their roles allow nothing and the code stays pending, so another account can be used.
+
+**Fix:** treat a refusal as a normal outcome and show a way to try again. For a missing role, give the user one that grants a scope asked. The user may also be signed in with the wrong account. For a token exchange, fix the client's rules (see [Token exchange](/en/guides/token-exchange)).
 
 ### `expired_token`, `authorization_pending`, `slow_down` (device flow)
 
@@ -290,13 +294,13 @@ await jwtVerify(token, keys, {
 
 **Fix:** answer `503` with `Retry-After`, keep verifying with the cached keys while they last, and retry the fetch. See [Protect your API](/en/guides/protect-your-api).
 
-### A `403` with the permission in `scope` but not in `permissions`
+### A `403` because the permission is missing from the token
 
-**When:** your API refuses a call although the token's `scope` holds the scope.
+**When:** your API refuses a call. The token answer's `scope` does not list the scope, although your client asked for it.
 
-**Why:** the resource has `enforceRbac` on, and none of the user's roles grants that permission, so it is not in the `permissions` claim.
+**Why:** the resource has `enforceRbac` on, and none of the user's roles grants that permission, so Clavix leaves it out of `scope` and `permissions`. A token with the scope in `scope` but not in `permissions` was issued while a role was being removed. It lasts 15 minutes at most.
 
-**Fix:** grant the permission to one of the user's roles, then let the token be reissued: roles are recomputed at each refresh, and a token already issued keeps its claims for up to 15 minutes. See [Protect your API](/en/guides/protect-your-api).
+**Fix:** grant the permission to one of the user's roles, then let the client refresh: roles are read at each issue. If the consent screen did not show the scope, a refresh cannot add it: the user signs in again. See [Protect your API](/en/guides/protect-your-api).
 
 > [!NOTE]
 > `example.clavixid.com`, `api.example.com` and `app.example.com` are examples. Use your own tenant's issuer, your resource's `uri` and your client's registered URIs.

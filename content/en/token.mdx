@@ -1,6 +1,6 @@
 export const description =
   "The token endpoint: the authorization code, refresh token, client credentials, device code and token exchange grants, with their parameters, answers and errors.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 <ApiEndpoint method="POST" path="/token">
   Token request. Client authentication: client_secret_basic for a confidential client, none for a public client. DPoP optional or required per client.
@@ -134,7 +134,7 @@ The TypeScript uses the [shared helpers](/en/reference/discovery#shared-helpers)
     { name: "access_token", type: "string", description: "A signed JWT for the requested resource. Valid 15 minutes (`expires_in`: 900)." },
     { name: "token_type", type: "string", description: "Bearer, or DPoP when the request carried a proof." },
     { name: "expires_in", type: "integer", description: "Seconds the access token lives." },
-    { name: "scope", type: "string", description: "The scopes granted." },
+    { name: "scope", type: "string", description: "The scopes granted. For a user, on a resource with `enforceRbac`: only those their roles allow, plus the identity scopes." },
     { name: "refresh_token", type: "string", description: "Present when the client may refresh: the offline_access scope, or REFRESH_TOKEN on a device client. Lives 30 days, sliding, at most 90 days." },
     { name: "id_token", type: "string", description: "Only when the grant carried the openid scope." },
   ]}
@@ -221,7 +221,7 @@ A refusal is `400` JSON, `{ "error": "...", "error_description": "..." }`, excep
 | `invalid_grant` | 400 | The code, refresh token or device code is unknown, expired, revoked or already used, was issued to another client, or does not match the `redirect_uri`, `resource` or `code_verifier`. |
 | `unauthorized_client` | 400 | The client is not registered for that grant (`client_credentials` and `DEVICE_CODE` are opt-in), or a token exchange is not allowed for it. |
 | `unsupported_grant_type` | 400 | `grant_type` is not one of the five, or the tenant did not enable it. |
-| `invalid_scope` | 400 | A scope is not offered for the resource, or a refresh asks for more than was granted. |
+| `invalid_scope` | 400 | A scope is not offered for the resource, or a refresh asks for more than was granted. On a resource with `enforceRbac`: the user's roles allow none of the API scopes asked (the refresh token is not used up). |
 | `invalid_target` | 400 | `resource` is missing (client credentials), not one the tenant issues tokens for, or differs from the grant's. |
 | `invalid_dpop_proof` | 400 | The proof is missing where required, invalid, already used, or not from the key the grant is bound to. |
 | `use_dpop_nonce` | 400 | Send the proof again with the `DPoP-Nonce` value. |
