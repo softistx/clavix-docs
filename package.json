@@ -24,10 +24,10 @@
   "dependencies": {
     "@softistx/alxia": "^0.29.2",
     "@softistx/alxia-language": "^0.4.2",
-    "@softistx/alxia-react-router": "^0.102.0",
+    "@softistx/alxia-react-router": "^0.103.1",
     "@softistx/alxia-secure-headers": "^0.6.2",
-    "@softistx/material": "^4.24.0",
-    "@softistx/material-core": "^0.117.3",
+    "@softistx/material": "^5.14.1",
+    "@softistx/material-core": "^0.119.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.94.0",
@@ -53,7 +53,7 @@
     "jose": "^6",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "zod": "^4.6.7"
   }
 }
