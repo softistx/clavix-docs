@@ -1,6 +1,6 @@
 export const description =
   "The authorization endpoint: where the browser goes to sign in. Parameters, the redirect with code and iss, and every refusal.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 <ApiEndpoint method="GET" path="/authorize">
   Authorization request. A browser navigation: no client authentication, the user signs in on this page.
@@ -98,7 +98,7 @@ Once the `redirect_uri` is known and registered, a refusal is a redirect to it w
 | `invalid_scope` | No scope was asked, or one is not offered for the resource. |
 | `invalid_target` | `resource` is not one the tenant issues tokens for. |
 | `invalid_dpop_proof` | `dpop_jkt` does not match the key of the DPoP proof pushed with the request. |
-| `access_denied` | The user refused the request. |
+| `access_denied` | The user refused the request. Or, on a resource with `enforceRbac`, the user's roles allow none of the API scopes asked. |
 | `login_required`, `consent_required`, `interaction_required` | `prompt=none` was sent and the user would have to interact. |
 
 ## See also

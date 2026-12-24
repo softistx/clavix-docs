@@ -1,6 +1,6 @@
 export const description =
   "Verify Clavix access tokens on your own API: discovery, signature, claims, scopes and permissions, DPoP proofs and the answers to send.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 A resource server is your own API that accepts Clavix access tokens. Clavix does the sign-in and holds the permission catalogue of your resource (its scopes, roles and the `enforceRbac` flag); your API checks each token and applies its own rules. This guide goes from the discovery document to an allowed and a refused call, with [`jose`](https://www.npmjs.com/package/jose).
 
@@ -106,6 +106,13 @@ Answer a refused token with `401` and a `WWW-Authenticate` header (RFC 6750): `B
 
 The access token carries `scope` (a space-separated string), `roles` (the user's role names) and, when the resource has `enforceRbac` on, `permissions`: the scope names of the resource that the user's roles grant (`[]` for a user with no role). With the flag off the claim is absent. Only access tokens carry it, never an ID token, userinfo or a client credentials token.
 
+With `enforceRbac` on, the roles also narrow a user's `scope`. It holds only the scopes asked that the user's roles allow, plus the identity scopes (`openid`, `profile`, `email`, `phone`, `address` and `offline_access`, unless your resource has a scope of the same name). The consent screen shows only those scopes. With the flag off, the roles change nothing in `scope`. Client credentials tokens are never narrowed.
+
+A request can ask for scopes that need a role, while the user's roles allow none of them. Then there is no token at all, even with `openid`. At sign-in your client receives [`access_denied`](/en/troubleshooting#access_denied). At `/token` the answer is [`invalid_scope`](/en/troubleshooting#invalid_scope). A request of identity scopes alone is allowed, even for a user with no role. So an application that signs users in and asks for an API scope in the same request refuses a user with no role.
+
+> [!WARNING]
+> Check `scope` (and `permissions` when present) on every route, never the audience alone: a user with no role can hold a token for your API with identity scopes only. Roles do not gate authorization details (`authorization_details`, RFC 9396): a request with only those and no scope is not checked against roles.
+
 ```ts
 const strings = (value: unknown): string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string")
@@ -146,7 +153,7 @@ export function can(
 
 A client credentials token is a machine token: its `sub` is the client id, and it has no `roles` or `permissions`. Decide its calls on `scope` alone.
 
-**When changes take effect.** `roles` and `permissions` are recomputed on every token issue and refresh. A role or permission that is revoked stays in the access tokens already issued until they expire (15 minutes). A scope rename changes its name in `permissions` at once, so a rule that checks the old name starts refusing: update your rules with the rename.
+**When changes take effect.** `roles` and `permissions`, and `scope` on a resource with `enforceRbac`, are recomputed on every token issue and refresh. A role given later widens the next token, up to what the user consented to. For a scope the consent screen did not show, the user signs in again. A role or permission that is revoked stays in the access tokens already issued until they expire (15 minutes). A scope rename changes its name in `permissions` at once, so a rule that checks the old name starts refusing: update your rules with the rename.
 
 ## Check a request
 
@@ -272,7 +279,7 @@ export function failure(error: unknown, scheme: Scheme = "Bearer"): Response {
 
 ### An allowed call and a refused call
 
-Say Alice holds a role granting `invoices:read` and `invoices:write`, and she asked for the three scopes `invoices:read invoices:write invoices:delete`. Her token's `scope` holds the three, its `permissions` only two.
+Say Alice holds a role granting `invoices:read` and `invoices:write`, and she asked for the three scopes `invoices:read invoices:write invoices:delete`. Her token's `scope` holds two of them, `invoices:read` and `invoices:write`, and so does its `permissions`.
 
 <CodeGroup>
 
@@ -290,7 +297,7 @@ curl -i -X DELETE https://api.example.com/invoices/42 -H "Authorization: Bearer 
 
 </CodeGroup>
 
-`invoices:delete` is in her `scope` but Clavix left it out of her `permissions`, so `can` refuses it. Without a token the answer is `401`; with a forged or expired token, `401` with `Bearer error="invalid_token"`.
+Clavix left `invoices:delete` out of her `scope` and her `permissions`, so `can` refuses it. Without a token the answer is `401`; with a forged or expired token, `401` with `Bearer error="invalid_token"`.
 
 ## Relations stay in your app
 

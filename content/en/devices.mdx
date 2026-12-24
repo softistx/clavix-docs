@@ -1,6 +1,6 @@
 export const description =
   "Sign in a TV, a CLI or a kiosk with the device authorization grant: the device shows a code, the user approves it on a phone or a laptop.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 For a client that cannot show a browser or take typing (a TV, a CLI, a kiosk): it shows a short code, and the user approves it on a phone or laptop. This is RFC 8628, served on every tenant host.
 
@@ -88,6 +88,7 @@ while (true) {
 | `slow_down`             | polled too fast: add 5 s to the interval     |
 | `access_denied`         | the user refused: stop                       |
 | `expired_token`         | the code lived 10 minutes: ask for new codes |
+| `invalid_scope`         | the roles allow none of the API scopes asked |
 | `invalid_grant`         | unknown, spent or another client's code      |
 
 `verification_uri_complete` is the `verification_uri` with `?user_code=...` added, for a QR code; the page still shows the request for the user to approve.
@@ -120,6 +121,8 @@ mutation {
 ```
 
 The user code is typed by a person: case, spaces and the dash do not matter. The viewer must be signed in to this tenant, and approving needs a session proved in the last 5 minutes (`STEP_UP_REQUIRED` otherwise; the request stays pending). Scope labels are the tenant's own texts in the viewer's language. A code of another tenant is `NOT_FOUND`.
+
+On a resource with `enforceRbac`, `oauthDeviceRequest` lists only the scopes the viewer's roles allow, and `approveOAuthDeviceRequest` needs `scopes`, the names that query returned (else `BAD_USER_INPUT`). When the roles allow none of the API scopes asked, both answer `FORBIDDEN` (`access_denied`, `reason: "no-role"`). The code stays pending, so another account can be used.
 
 ## Limits and abuse
 

@@ -1,6 +1,6 @@
 export const description =
   "What Clavix does in production today, and the dated changes that matter to an integrating application, newest first.";
-export const updated = "2026-12-16";
+export const updated = "2026-12-24";
 
 This page has two parts. [Production today](#production-today) is one living description that always matches what the tenants run. [Changes](#changes) lists what changed for an integrator, newest first, since 21 November 2026. A change that only touches the console or the operators' tools is not listed. Hosts such as `example.clavixid.com` are examples: `example` stands for your tenant's slug.
 
@@ -12,13 +12,18 @@ This page has two parts. [Production today](#production-today) is one living des
 - **Client authentication:** `client_secret_basic` for a confidential client, `client_id` in the body for a public one. A `client_secret` in the body is refused.
 - **Grants:** the authorization code, `refresh_token`, the device code and token exchange, and `client_credentials` on a tenant that enables it. The device code, token exchange and client credentials are opt-in per client.
 - **Tokens:** access tokens are `at+jwt`, signed with `ES256`, valid 15 minutes, with `aud` set to the resource's `uri`. Refresh tokens live 30 days, sliding, at most 90. Authorization codes and `request_uri` values work once and live 60 seconds by default. Keys are at `/jwks.json`.
-- **Claims:** `scope`, `roles` and, on a resource with `enforceRbac`, `permissions`. User attributes and standard profile claims are available in the ID token and at [`/userinfo`](/en/reference/userinfo).
+- **Claims:** `scope`, `roles` and, on a resource with `enforceRbac`, `permissions`. On such a resource, a user's `scope` holds only the scopes their roles allow, plus the identity scopes. User attributes and standard profile claims are available in the ID token and at [`/userinfo`](/en/reference/userinfo).
 - **Sign-out:** [RP-initiated logout](/en/reference/end-session) and back-channel logout tokens with a `sid`, plus [revocation](/en/reference/revoke).
 - **Sign-in methods** a tenant can enable: password, magic link, passkeys, social and enterprise providers, with a second factor (a new tenant requires one).
 - **Webhooks** for user events, including `user.disabled`, `user.enabled` and `user.profileUpdated`.
 - **MCP:** agents can register and sign in where a tenant allows it, and a resource can publish its [protected resource metadata](/en/reference/protected-resource).
 
 ## Changes
+
+### 24 December 2026
+
+- **Roles narrow a token's `scope`** (breaking on a resource with `enforceRbac`). It holds only the scopes asked that the user's roles allow, plus the identity scopes, and the consent screen shows only those. Before, only `permissions` was reduced. With the flag off, and for client credentials tokens, nothing changes. See [Protect your API](/en/guides/protect-your-api).
+- **No token when the roles allow nothing.** A request for scopes that need a role, by a user whose roles allow none of them, is refused, even with `openid`: `access_denied` at sign-in, `invalid_scope` at `/token`. A request of identity scopes alone still works for a user with no role.
 
 ### 10 December 2026
 
