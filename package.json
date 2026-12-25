@@ -24,10 +24,10 @@
   "dependencies": {
     "@softistx/alxia": "^0.29.2",
     "@softistx/alxia-language": "^0.4.2",
-    "@softistx/alxia-react-router": "^0.103.1",
+    "@softistx/alxia-react-router": "^0.103.2",
     "@softistx/alxia-secure-headers": "^0.6.2",
-    "@softistx/material": "^5.14.1",
-    "@softistx/material-core": "^0.119.0",
+    "@softistx/material": "^5.29.3",
+    "@softistx/material-core": "^0.119.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.94.0",
